@@ -83,3 +83,21 @@ jobs:
           name: Windows-codec-comparison
           path: runs/codecs.json
           if-no-files-found: error
+  minimal-codecs:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: MINGW64
+          install: make diffutils tar curl mingw-w64-x86_64-gcc
+      - name: Build isolated FFmpeg DLLs with explicit encoder allowlist
+        shell: msys2 {0}
+        run: bash scripts/windows_minimal.sh
+      - run: python scripts/windows_minimal.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Windows-minimal-audit
+          path: minimal.json
+          if-no-files-found: error

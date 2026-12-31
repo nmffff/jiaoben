@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Windows x64 MinGW 构建，输出仅用于独立审计。
+set -euo pipefail
+export PATH="/mingw64/bin:/usr/bin:$PATH"
+test "$(gcc -dumpmachine)" = x86_64-w64-mingw32
+GITHUB_WORKSPACE="$(cygpath -u "$GITHUB_WORKSPACE")"
+target="$(mktemp -d)"
+cd "$target"
+curl -fsSL --retry 3 https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.0.1 -o src.tar.gz
+echo '679aa13a19415d5ddab91e580084e3ab20c963c8240001e5cbb955a97bdd81b1  src.tar.gz' | sha256sum -c -
+tar -xzf src.tar.gz
+cd FFmpeg-n8.0.1
+./configure --disable-autodetect --disable-gpl --disable-nonfree --disable-version3 \
+    --disable-network --disable-programs --disable-doc --disable-x86asm \
+    --disable-static --enable-shared --disable-debug --disable-everything \
+    --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
+    --enable-decoder=mjpeg,mpeg4,h264,hevc,vp9 --enable-encoder=mjpeg,mpeg4 \
+    --enable-parser=mjpeg,mpeg4video,h264,hevc,vp9 --enable-demuxer=avi,mov,matroska \
+    --enable-muxer=avi,mp4,matroska --enable-protocol=file --extra-cflags=-O1
+make -j4
+mkdir "$GITHUB_WORKSPACE/mini"
+cp libav{codec,format,util}/*.dll "$GITHUB_WORKSPACE/mini/"
