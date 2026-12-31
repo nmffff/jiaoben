@@ -169,7 +169,10 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
             )
             recovered = recover(prior, current) if prior else []
             hits = direct + recovered
-            text = regions(gray, model, prior.text if prior else None) if model else []
+            hints = (
+                current.text_hints(previous) if model and current and previous else []
+            )
+            text = regions(gray, model, hints) if model else []
             if current:
                 current.text = text
             previous = current

@@ -20,19 +20,46 @@ class Evidence:
     direct: list[tuple[str, Detection]]
     text: list[dict]
 
-    def follows(self, prev: "Evidence") -> bool:
+    def aligned(self, prev: "Evidence") -> bool:
         a, b = self.pose, prev.pose
         return (
             self.index == prev.index + 1
             and 0 < self.ms - prev.ms <= 200
             and self.view == prev.view
             and a.area == b.area
-            and min(a.score, b.score) >= 0.70
             and dist(a.center, b.center) <= 2
             and abs(a.scale - b.scale) <= 0.02
             and abs((a.angle - b.angle + 180) % 360 - 180) <= 2
+        )
+
+    def follows(self, prev: "Evidence") -> bool:
+        return (
+            self.aligned(prev)
+            and min(self.pose.score, prev.pose.score) >= 0.70
             and cv2.absdiff(self.gray, prev.gray).mean() <= 10
         )
+
+    def text_hints(self, prev: "Evidence") -> list[dict]:
+        if not self.aligned(prev):
+            return []
+        hints = []
+        for box in prev.text[:3]:
+            if not box.get("ocr_suggestion") or box.get("temporal"):
+                continue
+            x, y, w, h = box["box"]
+            delta = cv2.absdiff(self.gray, prev.gray)
+            top, bottom = max(0, y - h), y + 2 * h
+            delta[top:bottom, :] = 0
+            remaining = delta.size - delta[top:bottom, :].size
+            if remaining < delta.size * 0.25 or delta.sum() / remaining > 10:
+                continue
+            a = prev.gray[y : y + h, x : x + w]
+            b = self.gray[y : y + h, x : x + w]
+            if min(a.std(), b.std()) < 5:
+                continue
+            if cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0, 0] >= 0.9:
+                hints.append(box)
+        return hints
 
 
 def recover(prev: Evidence, now: Evidence) -> list[tuple[str, Detection]]:

@@ -44,6 +44,19 @@ def regions(
         margin = max(4, h // 3)
         line = gray[max(0, y - margin) : y + h + margin, max(0, x - h) : x + w + h]
         reading = read_line(line, model)
+        if not reading.candidate and reading.confidence < 85 and w < 3 * h:
+            expanded = gray[
+                max(0, y - h // 2) : y + h + h // 2, max(0, x - h) : x + w + h
+            ]
+            retry = read_line(
+                cv2.threshold(stretch(expanded), 0, 255, cv2.THRESH_OTSU)[1], model
+            )
+            if retry.candidate:
+                full = gray[max(0, y - h // 2) : y + h + h // 2, :]
+                binary = cv2.threshold(stretch(full), 0, 255, cv2.THRESH_OTSU)[1]
+                check = read_line(binary, model)
+                if check.candidate and check.text == retry.text:
+                    reading = retry
         box["ocr_suggestion"] = reading.text if reading.candidate else ""
         box["ocr_confidence"] = reading.confidence
     if prior:
@@ -57,7 +70,8 @@ def regions(
                 continue
             x, y, w, h = old["box"]
             # 上一帧只提供区域和核对词，重新识别当前帧并包含整行上下文。
-            line = gray[max(0, y - h // 2) : y + h + h // 2, max(0, x - h) : x + w + h]
+            # 时间复核不得裁掉邻近的否定或消费词。
+            line = gray[max(0, y - h // 2) : y + h + h // 2, :]
             reading = read_line(line, model)
             if reading.candidate and reading.text == word:
                 boxes.append(
