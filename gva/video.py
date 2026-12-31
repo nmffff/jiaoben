@@ -71,9 +71,17 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
         staging = Path(tmp)
         result = _analyze(path, staging, size, cancel)
         check(cancel)
-        for item in sorted(staging.iterdir(), key=lambda p: p.name == "analysis.json"):
-            item.rename(folder / item.name)
+        publish(staging, folder)
         return result
+
+
+def publish(staging: Path, folder: Path) -> None:
+    if any(folder.glob("frame-*.jpg")) or any(
+        (folder / f).exists() for f in ("analysis.json", "route.json")
+    ):
+        raise FileExistsError("输出目录已有分析结果，请使用新目录")
+    for item in sorted(staging.iterdir(), key=lambda p: p.name == "analysis.json"):
+        item.rename(folder / item.name)
 
 
 MAX_IMAGES = 256 * 1024**2

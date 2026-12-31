@@ -20,8 +20,9 @@ from PySide6.QtWidgets import (
 
 from .core import ROOT, create
 from .display import Preview, follow_screen
+from .jobs import analyze_job
 from .player import Player
-from .video import analyze, download, sample
+from .video import sample
 
 
 class Worker(QThread):
@@ -35,21 +36,15 @@ class Worker(QThread):
 
     def run(self):
         try:
-            with TemporaryDirectory() as tmp:
-                path = (
-                    download(self.src, Path(tmp), self.cancel.is_set)
-                    if "://" in self.src
-                    else Path(self.src)
-                )
-                r = analyze(path, self.folder, self.size, self.cancel.is_set)
-                if r["exported"]:
-                    self.exported.emit(str(self.folder / "route.json"))
-                d = r["diagnostics"]
-                self.done.emit(
-                    f"时间戳修正 {d['missing'] + d['repeated'] + d['backward']} · 未保存缩略图 {r['skipped_images']} · "
-                    + ("时长异常 · " if d["duration_warning"] else "")
-                    + f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
-                )
+            r = analyze_job(self.src, self.folder, self.size, self.cancel)
+            if r["exported"]:
+                self.exported.emit(str(self.folder / "route.json"))
+            d = r["diagnostics"]
+            self.done.emit(
+                f"时间戳修正 {d['missing'] + d['repeated'] + d['backward']} · 未保存缩略图 {r['skipped_images']} · "
+                + ("时长异常 · " if d["duration_warning"] else "")
+                + f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
+            )
         except InterruptedError:
             self.done.emit("分析停止")
         except ValueError as exc:
@@ -265,7 +260,9 @@ def smoke(folder: Path) -> int:
     # 用独立临时目录验证打包后的 MJPEG 编解码与路线提取，不保留视频。
     with TemporaryDirectory() as tmp:
         path = sample(Path(tmp) / "中文 示例")
-        if not analyze(path, Path(tmp) / "analysis")["exported"]:
+        if not analyze_job(str(path), Path(tmp) / "analysis", (10, 6), Event())[
+            "exported"
+        ]:
             return 3
     window.start()
 

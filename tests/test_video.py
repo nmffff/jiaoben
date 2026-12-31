@@ -243,3 +243,30 @@ def test_truncated_without_count(tmp_path):
     d = report["diagnostics"]
     assert d["duration_warning"] and d["observed_seconds"] < d["declared_seconds"]
     assert not report["exported"]
+
+
+def test_stop_subprocess(tmp_path):
+    from threading import Event
+
+    from gva.jobs import analyze_job
+
+    class Stop(Event):
+        def wait(self,timeout=None):
+            self.set()
+            return True
+
+    out=tmp_path/"output"
+    with pytest.raises(InterruptedError):
+        analyze_job(str(clip(tmp_path/"test.avi")),out,(10,6),Stop())
+    assert not list(out.iterdir())
+
+
+def test_bad_subprocess(tmp_path):
+    from threading import Event
+
+    from gva.jobs import analyze_job
+
+    out=tmp_path/"output"
+    with pytest.raises(ValueError,match="FileNotFoundError"):
+        analyze_job(str(tmp_path/"missing.avi"),out,(10,6),Event())
+    assert not list(out.iterdir())
