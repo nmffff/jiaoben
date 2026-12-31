@@ -162,3 +162,4 @@ b73580d 本地 ruff check、数据集 15 项、全量 python -m pytest -q 115 �
 - 测试覆盖回填评分、旋转锚点、退化矩阵、超界裁剪、非法清单、磁盘拒绝、超时取消、纯色消失、跳帧、错楼层及窗口替身。测试仅使用原创合成与本机可用依赖。实际录屏与实机未验证。
 - 模拟延迟交互取消时首个目标按 already_open 记录，后续两个目标正常 collected，覆盖 battle、lost、fall、stuck 四种情况。
 - c244ea8 本地 Linux Python 3.12 运行 QT_QPA_PLATFORM=offscreen python -m pytest -q，139 项通过，45.81 秒。ruff check 通过。Windows 托管验证以草稿 PR 对应提交的 Actions 结果为准。
+- 首次独立 Windows 候选全链路验证在 b7fe0af 的 Actions 53033488862 成功。包含源码编译 PyAV、七库配置、MJPEG 编解码探针、回放/分析/预测/GUI 测试、目录包实载库摘要逐项比对及合成预测评分。候选不对外分发，默认包未替换。
