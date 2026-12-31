@@ -69,7 +69,8 @@ def test_prior_bad_pts(tmp_path, monkeypatch):
             for i, packet in enumerate(packets):
                 if i == 6:
                     yield SimpleNamespace(
-                        pts=500,
+                        pts=450,
+                        stream=packet.stream,
                         time_base=Fraction(1, 1000),
                         size=1,
                         is_corrupt=False,

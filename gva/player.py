@@ -40,6 +40,9 @@ def _decode(path: Path, offset: float, buffer, available, sender) -> None:
             np.frombuffer(buffer, dtype=np.uint8, count=frame.size)[:] = frame.ravel()
             sender.send((stats, (stamp, frame.shape)))
         sender.send((stats, None))
+    except (BrokenPipeError, ConnectionResetError):
+        # 主窗口关闭时不向已断开的管道重复写入。
+        return
     except Exception as exc:
         sender.send((stats, f"回放失败 · {exc}"))
     finally:
@@ -95,7 +98,6 @@ class Decoder(QThread):
         except Exception as exc:
             self.send(f"回放进程异常 · {type(exc).__name__}")
         finally:
-            receiver.close()
             sender.close()
             if process.pid is not None:
                 process.join(0.05)
@@ -106,6 +108,7 @@ class Decoder(QThread):
                         process.kill()
                     process.join()
             process.close()
+            receiver.close()
 
 
 class Player(QDialog):

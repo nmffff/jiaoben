@@ -75,6 +75,7 @@ def audit_prefix(packets, start: float, stats: Diagnostics, cancel: Cancel) -> f
     pending = []
     previous = None
     key = False
+    last_packet = None
     for packet in packets:
         check(cancel)
         if not packet.size:
@@ -83,6 +84,13 @@ def audit_prefix(packets, start: float, stats: Diagnostics, cancel: Cancel) -> f
         if packet.pts is None or packet.is_corrupt:
             raise RetrySequential
         pts = float(packet.pts * packet.time_base)
+        if (
+            last_packet is not None
+            and pts <= last_packet
+            and not packet.stream.codec_context.has_b_frames
+        ):
+            raise RetrySequential
+        last_packet = pts
         if pts < 0:
             raise RetrySequential
         key |= packet.is_keyframe and pts <= start
