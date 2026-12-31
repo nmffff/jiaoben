@@ -236,6 +236,7 @@ def detect(
         return []
     hits = []
     partial = []
+    tiny = []
     seen = set()
     for scale in (
         0.42,
@@ -288,8 +289,38 @@ def detect(
                 center = (x + w // 2, y + h // 2)
                 if peak >= threshold:
                     hits.append(Detection(center, (w, h), peak))
+                elif scale <= 0.70 and peak >= 0.65:
+                    tiny.append((peak, center, scale, angle))
                 elif min(h, w) >= 15 and abs(angle) <= 24:
                     partial.append((peak, x, y, rotated))
+    # 小目标在同一个取整尺寸内仍有多个采样相位。只对局部候选加密，不改变接受阈值。
+    for _, (cx, cy), base, angle in sorted(tiny, reverse=True)[:32]:
+        if any(
+            hypot(cx - k.center[0], cy - k.center[1]) < 0.5 * min(k.size) for k in hits
+        ):
+            continue
+        for delta in (-0.02, -0.01, 0, 0.01, 0.02):
+            test = cv2.resize(icon, None, fx=base + delta, fy=base + delta)
+            h, w = test.shape
+            x = max(0, cx - w // 2 - 2)
+            y = max(0, cy - h // 2 - 2)
+            sub = image[y : y + h + 4, x : x + w + 4]
+            if sub.shape[0] < h or sub.shape[1] < w:
+                continue
+            for turn in (angle - 2, angle, angle + 2):
+                model = cv2.warpAffine(
+                    test,
+                    cv2.getRotationMatrix2D((w / 2, h / 2), turn, 1),
+                    (w, h),
+                    borderMode=cv2.BORDER_REPLICATE,
+                )
+                _, score, _, (dx, dy) = cv2.minMaxLoc(
+                    cv2.matchTemplate(sub, model, cv2.TM_CCOEFF_NORMED)
+                )
+                if score >= threshold:
+                    hits.append(
+                        Detection((x + dx + w // 2, y + dy + h // 2), (w, h), score)
+                    )
     # 先处理强命中。只在尚无可靠解释的位置复核可见区域。
     for peak, x, y, rotated in sorted(partial, key=lambda p: -p[0])[:256]:
         h, w = rotated.shape
