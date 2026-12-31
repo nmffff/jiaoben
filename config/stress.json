@@ -1,0 +1,5 @@
+{
+  "interval_ms": 150, "max_steps": 300, "max_retries": 3, "seed": 42,
+  "drift": 0.1, "latency_ticks": 2, "frame_stride": 2,
+  "events": {"0":"noise", "4":"fall", "10":"battle", "14":"mask", "22":"lost"}
+}

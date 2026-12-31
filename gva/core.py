@@ -133,6 +133,10 @@ def observe(frame: np.ndarray | None, size: Point) -> View | None:
 
 
 class Port(Protocol):
+    event: str
+
+    def cancel(self) -> None: ...
+    def advance(self) -> str: ...
     def frame(self) -> np.ndarray | None: ...
     def act(self, kind: str, point: Point) -> None: ...
 
@@ -148,9 +152,60 @@ class World:
         self.drift = drift
         self.fault = ""
         self.heading = 0
+        self.events = {}
+        self.tick_index = 0
+        self.event = ""
+        self.stride = 1
+        self.latency = 0
+        self.queued = None
+
+    def configure(self, cfg: dict) -> None:
+        self.stride = cfg.get("frame_stride", 1)
+        self.latency = cfg.get("latency_ticks", 0)
+        self.events = cfg.get("events", {})
+        if (
+            type(self.stride) is not int
+            or not 1 <= self.stride <= 100
+            or type(self.latency) is not int
+            or not 0 <= self.latency <= 100
+        ):
+            raise ValueError("帧间隔或延迟无效")
+        if not isinstance(self.events, dict) or any(
+            not i.isdecimal()
+            or str(int(i)) != i
+            or int(i) >= cfg["max_steps"]
+            or event
+            not in ("noise", "fall", "battle", "mask", "lost", "stuck", "ambiguous")
+            for i, event in self.events.items()
+        ):
+            raise ValueError("异常注入配置无效")
+
+    def cancel(self) -> None:
+        self.queued = None
+
+    def advance(self) -> str:
+        # 每个模拟时钟推进一次。失去观察或场景突变时撤销未交付的动作。
+        i = self.tick_index
+        self.tick_index += 1
+        self.event = self.events.get(str(i), "")
+        if self.event == "fall":
+            self.pos = self.r.start
+        if self.event in ("fall", "battle", "lost", "mask", "ambiguous"):
+            self.cancel()
+        if self.queued:
+            due, kind, point = self.queued
+            if i < due:
+                return "等待操作反馈"
+            self.queued = None
+            self.apply(kind, point)
+        if self.event == "battle":
+            return "战斗暂停"
+        if i % self.stride and not self.event:
+            return "等待新画面"
+        return ""
 
     def frame(self) -> np.ndarray | None:
-        if self.fault == "lost":
+        if "lost" in (self.fault, self.event):
             return None
         w, h = self.r.size
         img = np.zeros((40 * h, 40 * w, 3), np.uint8)
@@ -168,7 +223,12 @@ class World:
                 )
                 x, y = i * 40, j * 40
                 img[y + 1 : y + 39, x + 1 : x + 39] = COLORS[k]
-        x, y = (40 * v + 8 for v in self.pos)
+        marker = self.pos
+        if self.event == "noise":
+            choices = list(neighbors(self.pos, self.r.size, self.walls))
+            if choices:
+                marker = self.rng.choice(choices)
+        x, y = (40 * v + 8 for v in marker)
         dx, dy = DIR[self.heading]
         cv2.arrowedLine(
             img,
@@ -178,13 +238,21 @@ class World:
             2,
         ) if self.pos not in self.closed | self.opened else None
         cv2.circle(img, (x, y), 7, MARK, -1)
-        if self.fault == "mask":
+        if "mask" in (self.fault, self.event):
             img[:] = 0
-        if self.fault == "ambiguous":
+        if "ambiguous" in (self.fault, self.event):
             cv2.circle(img, ((x + 40) % img.shape[1], y), 7, MARK, -1)
         return img
 
     def act(self, kind: str, point: Point) -> None:
+        if self.event == "stuck":
+            return
+        if self.latency:
+            self.queued = (self.tick_index - 1 + self.latency, kind, point)
+        else:
+            self.apply(kind, point)
+
+    def apply(self, kind: str, point: Point):
         if self.fault == "stuck":
             return
         if kind == "open" and self.pos == point and point in self.closed:
@@ -215,6 +283,7 @@ class Agent:
     image: np.ndarray | None = None
 
     def stop(self, reason: str = "stopped"):
+        self.port.cancel()
         self.state = reason
 
     def tick(self):
@@ -223,12 +292,17 @@ class Agent:
         if len(self.actions) >= self.config["max_steps"]:
             self.stop("timeout")
             return
-        self.image = self.port.frame()
-        v = observe(self.image, self.route.size)
+        wait = self.port.advance()
+        v = None
+        if not wait:
+            self.image = self.port.frame()
+            v = observe(self.image, self.route.size)
         goal = self.route.targets[len(self.results)]
         kind, point, reason = "wait", goal, "定位失败"
         outcome = None
-        if v is None:
+        if wait:
+            reason = wait
+        elif v is None:
             self.retries += 1
             if self.retries > self.config["max_retries"]:
                 self.stop("lost")
@@ -263,6 +337,7 @@ class Agent:
             dict(
                 time_ms=len(self.actions) * ms,
                 duration_ms=ms,
+                event=self.port.event,
                 kind=kind,
                 point=point,
                 target=goal,
@@ -299,4 +374,6 @@ def create(
         and 1 <= cfg["interval_ms"] <= 10000
     ):
         raise ValueError("参数越界")
-    return Agent(r, World(r, cfg["seed"], cfg["drift"]), cfg)
+    world = World(r, cfg["seed"], cfg["drift"])
+    world.configure(cfg)
+    return Agent(r, world, cfg)

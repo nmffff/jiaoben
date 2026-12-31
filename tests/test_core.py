@@ -85,3 +85,48 @@ def test_collision():
     a = create()
     a.port.act("move", (3, 1))
     assert a.port.pos == a.route.start
+
+
+def test_stress():
+    from gva.core import ROOT
+
+    a = create(config=ROOT / "config/stress.json")
+    assert run(a) == ["collected"] * 3
+    assert {x["event"] for x in a.actions} >= {
+        "battle",
+        "noise",
+        "fall",
+        "mask",
+        "lost",
+    }
+    assert a.actions[10]["kind"] == "wait"
+    assert any(x["reason"] == "等待新画面" for x in a.actions)
+    assert len([x for x in a.actions if x["kind"] == "open"]) == 3
+
+
+def test_latency_stop():
+    a = create()
+    a.port.latency = 3
+    a.tick()
+    a.tick()
+    assert a.port.pos == a.route.start and a.actions[-1]["kind"] == "wait"
+    a.stop()
+    for _ in range(4):
+        a.port.advance()
+    assert a.port.pos == a.route.start and a.port.queued is None
+
+
+def test_late_battle():
+    a = create()
+    a.port.latency = 2
+    a.port.events = {"2": "battle"}
+    for _ in range(3):
+        a.tick()
+    assert a.port.pos == a.route.start and a.port.queued is None
+    assert run(a) == ["collected"] * 3
+
+
+def test_invalid_schedule():
+    a = create()
+    with pytest.raises(ValueError):
+        a.port.configure(dict(a.config, frame_stride=0))
