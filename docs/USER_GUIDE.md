@@ -30,3 +30,14 @@ diagnostics.integrity 中 consistent 表示已读帧与现有声明吻合，susp
 ```
 
 --evaluate 用独立随机种子生成校准和留出场景。--review 只使用已授权的本地清单，字段见 DATA_SOURCES.md。返回码 0 表示已完成且未触发复核项，1 表示有质量问题，2 表示准入或解码错误。发现质量问题时应核对原始标注和许可，不要通过更改审批值跳过审查。文字框只表示待识别区域，默认无文字识别引擎。两种入口均不操作游戏。
+
+## 0.6 离线恢复和中文单行识别
+桌面「开始任务」与 --simulate 使用同一恢复检查。报告旁的 recovery-*/journal/events.jsonl 记录时间、检查点与复核操作。网格丢失后等待有效画面再次确认，地图墙体改变或连续无法确认会安全停止。截图仅来自内置模拟。速度改变后按已记录的动作时长累计时间。
+
+仅当本机已安装可信 Tesseract、命令 tesseract 可用、指定目录含 chi_sim.traineddata 时，可对本人获授权的单行图片离线执行
+
+```powershell
+.\GameVisionAgent.exe --ocr-line .\line.png --tessdata .\tessdata --out .\runs
+```
+
+查看 ocr-*/ocr.json。candidate 仅表示整行匹配「打开」「调查」「交互」且各词分数均至少 85。文本仍需人核查，不会触发任何动作。返回码 2 表示缺依赖、超时或格式异常。不要提供私人账号、聊天或敏感内容截图。模型与引擎不在内部包中。

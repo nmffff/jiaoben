@@ -26,3 +26,9 @@ bash scripts/build_codec_probe.sh /path/ffmpeg.tar.gz /path/av-16.1.0.tar.gz /tm
 脚本要求新建目录。使用动态库，禁用自动探测、网络、GPL、nonfree、version3 和外部编码器。当前实验不启用 x86 汇编优化。复现脚本省略了首次配置中因缺 zlib 未生效的 PNG 解码器。源码编译与探测仅用于隔离测试，未改默认安装依赖。当前 Windows 测试包仍走原始轮子。
 
 默认环境 python -m scripts.codec_check 发现 libx264 和 libx265，候选环境的 PyAV 报告 FFmpeg 8.0.1、LGPL version 2.1 or later，未注册上述两个编码器，已找到 MJPEG/MPEG-4 编解码及 H.264、HEVC、VP9 解码接口。仅验证注册不能证明每种格式实播成功。探测只覆盖 PyAV 及探测时 Linux 进程已加载的库。OpenCV 另带编解码实现。Windows 后续须在隔离 runner 构建相同功能集的 DLL 和导入库，重新编译 PyAV、验证包内 DLL 来源及无系统回退，再核对 Qt、OpenCV、对应源码、替换测试和其他分发义务。任何 candidate 值均不构成发布许可。
+
+## 0.6 迁移和 OCR 候选
+
+Windows CI 构建时 scripts/notices.py 将目录包复制到独立中文目录，从同版 PyAV 安装文件重置 avcodec DLL。副本启动 --codec-probe，执行 MJPEG 往返并使用 GetModuleFileNameW 核对进程中实际加载的库都在副本内，摘要与构建清单一致。证据保存在 notices/relocation.json。该检查验证同版重装及迁移。尚未编译和验证 Windows 无 x264/x265 的另一套 DLL，不能将 Linux 候选通过视为 Windows 通过。原 Windows 包仅限内部测试。
+
+可选 OCR 采用 [Tesseract](https://github.com/tesseract-ocr/tesseract) 和 [tessdata_fast 简体中文模型](https://github.com/tesseract-ocr/tessdata_fast)，上游项目提供 Apache-2.0 许可文本。实测 tesseract 5.5.0，chi_sim.traineddata SHA-256 为 a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730。当前程序不捆绑引擎、模型或字体，不自动下载。分发前保留许可与适用声明，核对具体引擎二进制、依赖、字体、模型版本和修改记录。第三方安装程序未审计。

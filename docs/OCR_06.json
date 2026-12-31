@@ -1,0 +1,175 @@
+{
+  "rows": [
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "打开",
+      "text": "打开",
+      "confidence": 96.143723,
+      "candidate": true
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "调查",
+      "text": "调查",
+      "confidence": 96.697044,
+      "candidate": true
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "交互",
+      "text": "交互",
+      "confidence": 46.841621,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "打升",
+      "text": "打升",
+      "confidence": 88.410126,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "调查中",
+      "text": "调查中",
+      "confidence": 96.748688,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "未打开",
+      "text": "未打开",
+      "confidence": 95.136108,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "打开商店",
+      "text": "打开商店",
+      "confidence": 91.239464,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "交付",
+      "text": "交付",
+      "confidence": 95.007149,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "购买",
+      "text": "",
+      "confidence": 0.0,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "消耗",
+      "text": "",
+      "confidence": 0.0,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "销毁",
+      "text": "销毁",
+      "confidence": 82.279205,
+      "candidate": false
+    },
+    {
+      "font": "NotoSansCJK-Regular.ttc",
+      "expected": "确认",
+      "text": "确认",
+      "confidence": 96.952438,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "打开",
+      "text": "打开",
+      "confidence": 96.654869,
+      "candidate": true
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "调查",
+      "text": "调查",
+      "confidence": 96.500992,
+      "candidate": true
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "交互",
+      "text": "交互",
+      "confidence": 73.400253,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "打升",
+      "text": "打升",
+      "confidence": 89.774551,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "调查中",
+      "text": "调查中",
+      "confidence": 96.814789,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "未打开",
+      "text": "未打开",
+      "confidence": 90.814323,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "打开商店",
+      "text": "打开商店",
+      "confidence": 68.958305,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "交付",
+      "text": "交付",
+      "confidence": 95.712791,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "购买",
+      "text": "购买",
+      "confidence": 95.452545,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "消耗",
+      "text": "",
+      "confidence": 0.0,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "销毁",
+      "text": "销毁",
+      "confidence": 64.732864,
+      "candidate": false
+    },
+    {
+      "font": "NotoSerifCJK-Bold.ttc",
+      "expected": "确认",
+      "text": "确认",
+      "confidence": 96.87793,
+      "candidate": false
+    }
+  ],
+  "exact": 21,
+  "accepted": 4,
+  "unsafe": 0
+}

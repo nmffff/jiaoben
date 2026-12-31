@@ -1,0 +1,195 @@
+{
+  "calibration_seed": 40061,
+  "partial_samples": 96,
+  "similar_floors": {
+    "n": 12,
+    "accepted": 0
+  },
+  "holdout_seed": 83192,
+  "calibration": {
+    "rates": [
+      0.01282051282051282,
+      0.9,
+      0.95,
+      0.9714285714285714,
+      0.9830508474576272
+    ],
+    "counts": [
+      76,
+      8,
+      18,
+      33,
+      57
+    ]
+  },
+  "cases": {
+    "wrong": {
+      "n": 12,
+      "correct": 0,
+      "rejected": 12,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 0.0,
+      "selective_risk": null,
+      "calibrated_brier": 0.0,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": null,
+      "miss_rate": 0.0
+    },
+    "periodic": {
+      "n": 12,
+      "correct": 0,
+      "rejected": 12,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 0.0,
+      "selective_risk": null,
+      "calibrated_brier": 0.0,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": null,
+      "miss_rate": 0.0
+    },
+    "dark": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00037544923168922724,
+      "raw_brier": 0.028175872190103663,
+      "p95_px_deg_scale": [
+        0.1842102410393165,
+        0.016347100308941258,
+        0.00028943407371496695
+      ],
+      "miss_rate": 0.0
+    },
+    "occluded": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.0004636246914738309,
+      "raw_brier": 0.04032950188300628,
+      "p95_px_deg_scale": [
+        0.1926091871501378,
+        0.01898289158022378,
+        0.00020112386200082932
+      ],
+      "miss_rate": 0.0
+    },
+    "bright": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00037544923168922724,
+      "raw_brier": 0.029908292563995974,
+      "p95_px_deg_scale": [
+        0.1835728530908697,
+        0.023554666347790475,
+        0.0004295321214913661
+      ],
+      "miss_rate": 0.0
+    },
+    "scale": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.0003313615017969254,
+      "raw_brier": 0.024256310605314173,
+      "p95_px_deg_scale": [
+        0.2228054595014204,
+        0.023571690269621103,
+        0.00024174964191961965
+      ],
+      "miss_rate": 0.0
+    },
+    "rotation": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.0003313615017969254,
+      "raw_brier": 0.02043487953202614,
+      "p95_px_deg_scale": [
+        0.20534758671249478,
+        0.012570985072164828,
+        0.0001293689672848541
+      ],
+      "miss_rate": 0.0
+    },
+    "blur": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.0003754492316892272,
+      "raw_brier": 0.023807828459200958,
+      "p95_px_deg_scale": [
+        0.21175622980391232,
+        0.028337341888534692,
+        0.00039476714801631727
+      ],
+      "miss_rate": 0.0
+    }
+  },
+  "total": {
+    "n": 96,
+    "correct": 72,
+    "rejected": 24,
+    "wrong": 0,
+    "tp": 144,
+    "fp": 0,
+    "fn": 0,
+    "coverage": 0.75,
+    "selective_risk": 0.0,
+    "calibrated_brier": 0.00028158692376692044,
+    "raw_brier": 0.0208640856542059,
+    "p95_px_deg_scale": [
+      0.21008240500061248,
+      0.026801680370624584,
+      0.0003653234245376337
+    ],
+    "miss_rate": 0.0
+  },
+  "raw_brier": 0.0208640856542059,
+  "brier": 0.00028158692376692044,
+  "p95_px": 0.21008240500061248,
+  "p95_deg": 0.02680168037061881,
+  "p95_scale": 0.0003653234245376337
+}
