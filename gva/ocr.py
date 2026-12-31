@@ -17,6 +17,16 @@ class Reading:
     candidate: bool
 
 
+def stretch(gray: np.ndarray) -> np.ndarray:
+    """拉伸窄动态范围，保留原始极性并拒绝放大近乎纯色的噪声。"""
+    low, high = np.percentile(gray, (2, 98))
+    if 14 <= high - low < 80:
+        return np.clip(
+            (gray.astype(np.float32) - low) * (255 / (high - low)), 0, 255
+        ).astype(np.uint8)
+    return gray
+
+
 def read_line(
     image: np.ndarray, model_dir: Path, executable: str = "tesseract"
 ) -> Reading:
@@ -24,10 +34,10 @@ def read_line(
         raise FileNotFoundError("未安装本地简体中文模型")
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
     h, w = gray.shape
-    if not h or w > 32 * h or gray.std() < 5:
+    if not h or not w or w > 32 * h or gray.std() < 5:
         return Reading("", 0, False)
     gray = cv2.resize(
-        gray, (max(1, round(w * 80 / h)), 80), interpolation=cv2.INTER_CUBIC
+        stretch(gray), (max(1, round(w * 80 / h)), 80), interpolation=cv2.INTER_CUBIC
     )
     if np.median(gray) < 128:
         gray = 255 - gray

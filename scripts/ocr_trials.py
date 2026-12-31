@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from gva.ocr import read_line
 
 
-def run(model: Path, fonts: list[str]) -> dict:
+def run(model: Path, fonts: list[str], faint: bool = False) -> dict:
     rows = []
     for i, path in enumerate(fonts):
         font = ImageFont.truetype(path, [26, 38][i % 2])
@@ -28,6 +28,11 @@ def run(model: Path, fonts: list[str]) -> dict:
             "消耗",
             "销毁",
             "确认",
+            *(
+                ("禁止打开", "调查员", "交互中", "取消调查", "打开后购买", "交互确认")
+                if faint
+                else ()
+            ),
         ):
             img = Image.new(
                 "L",
@@ -41,7 +46,15 @@ def run(model: Path, fonts: list[str]) -> dict:
                 anchor="mm",
                 fill=240 if i % 2 else 20,
             )
-            actual = read_line(np.array(img), model)
+            pixels = np.asarray(img)
+            if faint:
+                rng = np.random.default_rng(len(rows) + 674252)
+                pixels = np.clip(
+                    95 + pixels.astype(float) * 0.1 + rng.normal(0, 1, pixels.shape),
+                    0,
+                    255,
+                ).astype(np.uint8)
+            actual = read_line(pixels, model)
             rows.append(dict(font=Path(path).name, expected=word, **asdict(actual)))
     return dict(
         rows=rows,
@@ -53,5 +66,13 @@ def run(model: Path, fonts: list[str]) -> dict:
 
 if __name__ == "__main__":
     print(
-        json.dumps(run(Path(sys.argv[1]), sys.argv[2:]), indent=2, ensure_ascii=False)
+        json.dumps(
+            run(
+                Path(sys.argv[1]),
+                [arg for arg in sys.argv[2:] if arg != "--faint"],
+                "--faint" in sys.argv,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        )
     )

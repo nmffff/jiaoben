@@ -30,8 +30,26 @@ def annotated(
     )
 
 
-def review(root: Path, manifest: dict) -> dict:
+def regions(gray: np.ndarray, model: Path | None) -> list[dict]:
+    if model is None:
+        return prompts(gray)
+    from .ocr import read_line, stretch
+
+    boxes = prompts(stretch(gray))
+    # 只输出白名单建议，不记录其他识别内容，不改变交互或真值。
+    for box in boxes[:3]:
+        x, y, w, h = box["box"]
+        line = gray[max(0, y - 4) : y + h + 4, max(0, x - h) : x + w + h]
+        reading = read_line(line, model)
+        box["ocr_suggestion"] = reading.text if reading.candidate else ""
+        box["ocr_confidence"] = reading.confidence
+    return boxes
+
+
+def review(root: Path, manifest: dict, model: Path | None = None) -> dict:
     counts = validate(root, manifest)
+    if model is not None and not (model / "chi_sim.traineddata").is_file():
+        raise FileNotFoundError("缺少中文模型")
     sources = []
     for i, r in enumerate(manifest["sources"]):
         stats = Diagnostics()
@@ -53,7 +71,7 @@ def review(root: Path, manifest: dict) -> dict:
                     ms=label["ms"],
                     seconds=t,
                     flags=flags,
-                    regions=prompts(gray),
+                    regions=regions(gray, model),
                     targets=len(label["chests"]),
                 )
             )

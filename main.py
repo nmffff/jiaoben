@@ -1,5 +1,6 @@
 import argparse
 import json
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
@@ -39,7 +40,6 @@ def main():
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
     if args.ocr_line:
-        import subprocess
         from dataclasses import asdict
 
         import numpy as np
@@ -97,14 +97,14 @@ def main():
                 from gva.review import review
 
                 manifest = json.loads(args.review.read_text(encoding="utf8"))
-                report = review(args.review.parent, manifest)
+                report = review(args.review.parent, manifest, args.tessdata)
             else:
                 from scripts.evaluate_holdout import evaluate
 
                 cv2.setNumThreads(1)
                 report = evaluate()
             status = 1 if report.get("needs_review") else 0
-        except (OSError, ValueError, cv2.error) as exc:
+        except (OSError, ValueError, subprocess.SubprocessError, cv2.error) as exc:
             report = {"error": type(exc).__name__}
             if isinstance(exc, ValueError) and str(exc).startswith("数据准入失败"):
                 report["detail"] = str(exc)
