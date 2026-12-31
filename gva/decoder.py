@@ -1,5 +1,6 @@
 """使用容器原有关键帧索引，按显示时间选择帧，不缓存整段视频。"""
 
+import heapq
 import math
 import time
 from collections.abc import Callable, Iterator
@@ -22,6 +23,8 @@ class Diagnostics:
     indexed: int = 0
     fallback: int = 0
     expected: int = 0
+    integrity: str = "unknown"
+    scanned_packets: int = 0
     duration_warning: bool = False
     declared_seconds: float | None = None
     observed_seconds: float | None = None
@@ -54,6 +57,53 @@ class RetrySequential(Exception):
     pass
 
 
+def track_duration(stream) -> float | None:
+    if stream.duration and stream.duration > 0:
+        return float(stream.duration * stream.time_base)
+    # Matroska 的轨道 DURATION 是结束时刻。仅用视频轨，不用更长的音频轨。
+    try:
+        hours, minutes, seconds = stream.metadata.get("DURATION", "").split(":")
+        end = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        value = end - float((stream.start_time or 0) * stream.time_base)
+        return value if math.isfinite(value) and value > 0 else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def audit_prefix(packets, start: float, stats: Diagnostics, cancel: Cancel) -> float:
+    """顺序检查压缩包，不解码像素。小堆允许 B 帧重排，异常一律回退。"""
+    pending = []
+    previous = None
+    key = False
+    for packet in packets:
+        check(cancel)
+        if not packet.size:
+            break
+        stats.scanned_packets += 1
+        if packet.pts is None or packet.is_corrupt:
+            raise RetrySequential
+        pts = float(packet.pts * packet.time_base)
+        if pts < 0:
+            raise RetrySequential
+        key |= packet.is_keyframe and pts <= start
+        heapq.heappush(pending, pts)
+        if len(pending) > 32:
+            value = heapq.heappop(pending)
+            if previous is not None and value <= previous:
+                raise RetrySequential
+            previous = value
+            if value + 1e-8 >= start and key:
+                return value
+    while pending:
+        value = heapq.heappop(pending)
+        if previous is not None and value <= previous:
+            raise RetrySequential
+        previous = value
+        if value + 1e-8 >= start and key:
+            return value
+    raise RetrySequential
+
+
 def _frames(
     path: Path, start: float, indexed: bool, stats: Diagnostics, cancel: Cancel
 ):
@@ -79,15 +129,22 @@ def _frames(
                 raise ValueError("视频超过单帧像素预算")
             stream.thread_count = 2
             stats.expected = stream.frames
-            if stream.duration:
-                stats.declared_seconds = float(stream.duration * stream.time_base)
-            elif len(container.streams) == 1 and container.duration:
+            stats.declared_seconds = track_duration(stream)
+            if (
+                stats.declared_seconds is None
+                and len(container.streams) == 1
+                and container.duration
+                and container.duration > 0
+            ):
                 # 多轨文件的总时长可能来自音频，不能据此判断视频截断。
                 stats.declared_seconds = container.duration / av.time_base
             rate = stream.average_rate or stream.guessed_rate
             step = 1 / float(rate) if rate and rate > 0 else 1 / 30
             if indexed:
+                if not stream.frames and stats.declared_seconds is None:
+                    raise RetrySequential
                 try:
+                    target = audit_prefix(container.demux(stream), start, stats, cancel)
                     container.seek(
                         int(start / stream.time_base), stream=stream, backward=True
                     )
@@ -125,7 +182,10 @@ def _frames(
                 if stamp + 1e-8 < start:
                     continue
                 if indexed and not sent:
+                    if abs(stamp - target) > 1e-8:
+                        raise RetrySequential
                     stats.indexed += 1
+                    stats.integrity = "partial"
                 sent += 1
                 yield stamp, frame.to_ndarray(format="bgr24")
                 check(cancel)
@@ -140,11 +200,19 @@ def _frames(
             # 时长可能包含最后一帧的长停顿，单独记录疑点，不据此宣告截断。
             if not indexed:
                 stats.observed_seconds = previous - first + tail
+                if stats.expected or stats.declared_seconds is not None:
+                    stats.integrity = "consistent"
                 if stats.declared_seconds is not None:
-                    stats.duration_warning |= (
-                        stats.declared_seconds - stats.observed_seconds
-                        > max(1, 3 * step)
-                    )
+                    gap = stats.declared_seconds - stats.observed_seconds
+                    stats.duration_warning |= gap > max(0.05, step * 0.75)
+                    if gap < -max(0.05, step * 0.75):
+                        stats.integrity = "unknown"
+                if stats.duration_warning or (
+                    stats.expected and stats.expected != decoded
+                ):
+                    stats.integrity = "suspect"
+                elif stats.repaired and not stats.expected:
+                    stats.integrity = "unknown"
 
 
 def replay(

@@ -1,11 +1,13 @@
 """离线无声回放。解码线程有界预读，界面线程按时间戳显示。"""
 
+from multiprocessing import get_context
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event
 from time import monotonic
 
 import cv2
+import numpy as np
 from PySide6.QtCore import Qt, QThread, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
@@ -20,6 +22,28 @@ from PySide6.QtWidgets import (
 
 from .decoder import Diagnostics, replay
 from .display import Preview, follow_screen
+
+
+def _decode(path: Path, offset: float, buffer, available, sender) -> None:
+    stats = Diagnostics()
+    try:
+        for stamp, frame in replay(path, start=offset, diagnostics=stats):
+            h, w = frame.shape[:2]
+            scale = min(1, 960 / w, 540 / h)
+            if scale < 1:
+                frame = cv2.resize(
+                    frame, (max(1, round(w * scale)), max(1, round(h * scale)))
+                )
+            # 一块固定大小的共享像素缓冲。父线程复制后才允许覆盖。
+            available.wait()
+            available.clear()
+            np.frombuffer(buffer, dtype=np.uint8, count=frame.size)[:] = frame.ravel()
+            sender.send((stats, (stamp, frame.shape)))
+        sender.send((stats, None))
+    except Exception as exc:
+        sender.send((stats, f"回放失败 · {exc}"))
+    finally:
+        sender.close()
 
 
 class Decoder(QThread):
@@ -40,25 +64,48 @@ class Decoder(QThread):
                 continue
 
     def run(self) -> None:
+        ctx = get_context("spawn")
+        receiver, sender = ctx.Pipe(duplex=False)
+        buffer = ctx.RawArray("B", 960 * 540 * 3)
+        available = ctx.Event()
+        available.set()
+        process = ctx.Process(
+            target=_decode, args=(self.path, self.offset, buffer, available, sender)
+        )
         try:
-            for stamp, frame in replay(
-                self.path,
-                start=self.offset,
-                cancel=self.cancel.is_set,
-                diagnostics=self.stats,
-            ):
-                h, w = frame.shape[:2]
-                scale = min(1, 960 / w, 540 / h)
-                if scale < 1:
-                    frame = cv2.resize(
-                        frame, (max(1, round(w * scale)), max(1, round(h * scale)))
-                    )
+            process.start()
+            sender.close()
+            while not self.cancel.is_set():
+                if not receiver.poll(0.025):
+                    if not process.is_alive() and not receiver.poll():
+                        raise EOFError
+                    continue
+                self.stats, item = receiver.recv()
+                if not isinstance(item, tuple):
+                    self.send(item)
+                    return
+                stamp, shape = item
+                frame = (
+                    np.frombuffer(buffer, dtype=np.uint8, count=int(np.prod(shape)))
+                    .reshape(shape)
+                    .copy()
+                )
+                available.set()
                 self.send((stamp, frame))
-            self.send(None)
-        except InterruptedError:
-            return
         except Exception as exc:
-            self.send(f"回放失败 · {exc}")
+            self.send(f"回放进程异常 · {type(exc).__name__}")
+        finally:
+            receiver.close()
+            sender.close()
+            if process.pid is not None:
+                process.join(0.05)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(0.5)
+                    if process.is_alive():
+                        process.kill()
+                    process.join()
+            process.close()
 
 
 class Player(QDialog):
@@ -156,7 +203,13 @@ class Player(QDialog):
                 return
         if self.pending is None or isinstance(self.pending, str):
             self.timer.stop()
-            if self.pending is None and self.worker.stats.duration_warning:
+            if (
+                self.pending is None
+                and self.worker.stats.integrity == "unknown"
+                and not self.worker.stats.indexed
+            ):
+                self.pending = "回放结束 · 缺少完整性证据"
+            if self.pending is None and self.worker.stats.integrity == "suspect":
                 self.pending = "回放提前结束 · 视频时长异常，请检查文件"
             if self.pending is None and self.loop.isChecked():
                 self.restart()

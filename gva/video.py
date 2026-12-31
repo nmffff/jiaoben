@@ -162,7 +162,9 @@ def _analyze(path, folder, size, cancel):
         seen.update(view.opened)
     # 不连续或未知画面仅保留分析结果，禁止拼接成可信路线。
     check(cancel)
-    exported = bool(not stats.duration_warning and valid and targets and not segment)
+    exported = bool(
+        stats.integrity == "consistent" and valid and targets and not segment
+    )
     if exported:
         Route(size, initial.pos, initial.walls, targets).export(folder / "route.json")
     report = dict(

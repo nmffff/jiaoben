@@ -42,7 +42,11 @@ class Worker(QThread):
             d = r["diagnostics"]
             self.done.emit(
                 f"时间戳修正 {d['missing'] + d['repeated'] + d['backward']} · 未保存缩略图 {r['skipped_images']} · "
-                + ("时长异常 · " if d["duration_warning"] else "")
+                + (
+                    {"unknown": "完整性未知 · ", "suspect": "时长或帧数异常 · "}.get(
+                        d["integrity"], ""
+                    )
+                )
                 + f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
             )
         except InterruptedError:
