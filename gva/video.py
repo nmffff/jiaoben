@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
+import av
 import cv2
 
 from .core import Route, observe
@@ -25,18 +26,32 @@ def download(url: str, folder: Path, cancel=lambda: False) -> Path:
         raise ValueError("仅接受 HTTPS 视频直链")
     path = folder / "input.mp4"
     check(cancel)
-    with build_opener(Direct).open(url, timeout=4) as response, path.open("xb") as out:
-        while True:
-            check(cancel)
-            data = response.read1(64 * 1024)
-            if not data:
-                break
-            if cancel():
-                raise InterruptedError
-            if out.tell() + len(data) > 512 * 1024**2:
+    with TemporaryDirectory(dir=folder) as tmp:
+        part = Path(tmp) / "input.part"
+        with (
+            build_opener(Direct).open(url, timeout=4) as response,
+            part.open("xb") as out,
+        ):
+            length = response.headers.get("Content-Length")
+            total = int(length) if length is not None else None
+            if total is not None and total > 512 * 1024**2:
                 raise ValueError("视频超过 512 MiB")
-            reserve(folder, len(data))
-            out.write(data)
+            while True:
+                check(cancel)
+                data = response.read1(64 * 1024)
+                check(cancel)
+                if not data:
+                    break
+                if out.tell() + len(data) > 512 * 1024**2:
+                    raise ValueError("视频超过 512 MiB")
+                reserve(folder, len(data))
+                out.write(data)
+            if total is not None and total != out.tell():
+                raise ValueError("下载提前结束")
+        check(cancel)
+        if path.exists():
+            raise FileExistsError("下载文件已存在")
+        part.rename(path)
     return path
 
 
@@ -166,18 +181,18 @@ def sample(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=False)
     path = folder / "demo.avi"
     w, h = agent.route.size
-    writer = cv2.VideoWriter(
-        str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (w * 40, h * 40)
-    )
-    try:
-        if not writer.isOpened():
-            raise OSError("无法创建 MJPEG 示例")
+    # 用 Python 文件对象打开中文路径，避免部分 Windows 编码器丢失字符。
+    with path.open("xb") as fp, av.open(fp, "w", format="avi") as writer:
+        stream = writer.add_stream("mjpeg", rate=10)
+        stream.width, stream.height = w * 40, h * 40
+        stream.pix_fmt = "yuvj444p"
+        stream.codec_context.qmin = stream.codec_context.qmax = 2
         while agent.state == "running":
             agent.tick()
-            writer.write(agent.image)
-            writer.write(agent.image)
-    finally:
-        writer.release()
+            for _ in range(2):
+                frame = av.VideoFrame.from_ndarray(agent.image, format="bgr24")
+                writer.mux(stream.encode(frame))
+        writer.mux(stream.encode())
     if sum(1 for _ in replay(path)) != 2 * len(agent.actions):
         raise ValueError("示例视频帧数异常")
     return path

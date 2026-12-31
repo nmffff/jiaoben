@@ -72,6 +72,8 @@ def test_player(tmp_path):
 
 
 def test_example(tmp_path):
+    tmp_path = tmp_path / "星轨 回放 ①"
+    tmp_path.mkdir()
     from pathlib import Path
 
     from gva.core import Route

@@ -191,3 +191,40 @@ def test_index_fallback(tmp_path):
     with pytest.raises(ValueError, match="指定位置"):
         list(replay(clip(tmp_path / "x.avi"), start=100, diagnostics=stats))
     assert stats.fallback == 1
+
+
+@pytest.mark.parametrize("mode", ["stop", "short", "oversize", "ok"])
+def test_download(tmp_path, monkeypatch, mode):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from gva import video
+
+    data = BytesIO(b"sample")
+    data.headers = {"Content-Length": str({"short": 7, "oversize": 2**30}.get(mode, 6))}
+    monkeypatch.setattr(
+        video, "build_opener", lambda _: SimpleNamespace(open=lambda *a, **kw: data)
+    )
+
+    def fetch():
+        return download(
+            "https://example.invalid/test",
+            tmp_path,
+            lambda: mode == "stop" and data.tell() > 0,
+        )
+
+    if mode == "ok":
+        assert fetch().read_bytes() == b"sample"
+    else:
+        with pytest.raises(InterruptedError if mode == "stop" else ValueError):
+            fetch()
+        assert not list(tmp_path.iterdir())
+
+
+def test_cancel_analysis(tmp_path):
+    def cancel():
+        return any(tmp_path.glob("result/*/frame-*.jpg"))
+
+    with pytest.raises(InterruptedError):
+        analyze(clip(tmp_path / "cancel.avi"), tmp_path / "result", cancel=cancel)
+    assert not list((tmp_path / "result").iterdir())
