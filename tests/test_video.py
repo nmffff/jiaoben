@@ -228,3 +228,18 @@ def test_cancel_analysis(tmp_path):
     with pytest.raises(InterruptedError):
         analyze(clip(tmp_path / "cancel.avi"), tmp_path / "result", cancel=cancel)
     assert not list((tmp_path / "result").iterdir())
+
+
+def test_truncated_without_count(tmp_path):
+    from gva.decoder import Diagnostics
+
+    path = vfr(tmp_path / "无帧数.mkv", range(0, 10000, 100))
+    stats = Diagnostics()
+    assert sum(1 for _ in replay(path, diagnostics=stats)) == 100
+    assert stats.expected == 0 and not stats.duration_warning
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+    report = analyze(path, tmp_path / "result")
+    d = report["diagnostics"]
+    assert d["duration_warning"] and d["observed_seconds"] < d["declared_seconds"]
+    assert not report["exported"]

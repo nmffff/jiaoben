@@ -156,6 +156,8 @@ class Player(QDialog):
                 return
         if self.pending is None or isinstance(self.pending, str):
             self.timer.stop()
+            if self.pending is None and self.worker.stats.duration_warning:
+                self.pending = "回放提前结束 · 视频时长异常，请检查文件"
             if self.pending is None and self.loop.isChecked():
                 self.restart()
             else:

@@ -23,6 +23,8 @@ class Diagnostics:
     fallback: int = 0
     expected: int = 0
     duration_warning: bool = False
+    declared_seconds: float | None = None
+    observed_seconds: float | None = None
 
     @property
     def repaired(self) -> int:
@@ -77,6 +79,11 @@ def _frames(
                 raise ValueError("视频超过单帧像素预算")
             stream.thread_count = 2
             stats.expected = stream.frames
+            if stream.duration:
+                stats.declared_seconds = float(stream.duration * stream.time_base)
+            elif len(container.streams) == 1 and container.duration:
+                # 多轨文件的总时长可能来自音频，不能据此判断视频截断。
+                stats.declared_seconds = container.duration / av.time_base
             rate = stream.average_rate or stream.guessed_rate
             step = 1 / float(rate) if rate and rate > 0 else 1 / 30
             if indexed:
@@ -94,7 +101,10 @@ def _frames(
                     raise ValueError(f"损坏视频帧，已解码 {decoded} 帧")
                 if frame.width * frame.height > MAX_PIXELS:
                     raise ValueError("视频超过单帧像素预算")
-                raw = frame.time
+                tail = (
+                    float(frame.duration * frame.time_base) if frame.duration else step
+                )
+                raw = frame.time if frame.pts is not None else None
                 if (
                     indexed
                     and not sent
@@ -128,11 +138,13 @@ def _frames(
             if not sent:
                 raise ValueError("指定位置无可读帧")
             # 时长可能包含最后一帧的长停顿，单独记录疑点，不据此宣告截断。
-            if not indexed and stream.duration:
-                duration = float(stream.duration * stream.time_base)
-                stats.duration_warning |= duration - (previous - first + step) > max(
-                    1, 3 * step
-                )
+            if not indexed:
+                stats.observed_seconds = previous - first + tail
+                if stats.declared_seconds is not None:
+                    stats.duration_warning |= (
+                        stats.declared_seconds - stats.observed_seconds
+                        > max(1, 3 * step)
+                    )
 
 
 def replay(
