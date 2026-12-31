@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from .core import create
+from .player import Player
 from .video import analyze, download
 
 
@@ -87,7 +88,8 @@ class Window(QWidget):
             2,
         )
         button("分析视频", self.analysis, 1, 3)
-        self.route = put(QLineEdit(str(route)), 2, 0, 3)
+        self.route = put(QLineEdit(str(route)), 2, 0, 2)
+        button("本地回放", self.play_video, 2, 2)
         button("选择路线", lambda: self.pick(self.route, "路线 (*.json)"), 2, 3)
         self.screen = put(
             QLabel("合成地图预览   /   青色角色   金色目标   绿色已开"), 3, 0, 4
@@ -113,6 +115,16 @@ class Window(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "选择文件", "", pattern)
         if path:
             field.setText(path)
+
+    def play_video(self):
+        path = Path(self.source.text().strip())
+        if not path.is_file():
+            self.log.appendPlainText("请先导入本地视频")
+            return
+        self.pause()
+        player = Player(path, self)
+        player.exec()
+        player.deleteLater()
 
     def analysis(self):
         if self.worker and self.worker.isRunning():

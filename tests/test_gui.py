@@ -30,3 +30,42 @@ def test_controls(tmp_path):
             w.step()
     assert w.count == 3 and not w.timer.isActive()
     w.close()
+
+
+def test_player(tmp_path):
+    import cv2
+
+    from gva.core import create
+    from gva.player import Player
+
+    app = QApplication.instance() or QApplication([])
+    p = tmp_path / "sample.avi"
+    w = cv2.VideoWriter(str(p), cv2.VideoWriter_fourcc(*"MJPG"), 10, (400, 240))
+    for _ in range(12):
+        w.write(create().port.frame())
+    w.release()
+    player = Player(p)
+    player.show()
+    player.toggle_play()
+
+    def until(predicate):
+        for _ in range(200):
+            app.processEvents()
+            if predicate():
+                return
+            QTest.qWait(10)
+        raise AssertionError("回放超时")
+
+    try:
+        until(lambda: player.stamp == 0)
+        player.single()
+        until(lambda: player.stamp == 0.1)
+        player.offset.setValue(0.5)
+        player.restart()
+        until(lambda: player.stamp == 0.5)
+        player.speed.setCurrentIndex(5)
+        player.toggle_play()
+        until(lambda: player.stamp > 0.5)
+    finally:
+        QTest.keyClick(player, Qt.Key_Escape)
+        until(lambda: not player.isVisible() and not player.worker.isRunning())

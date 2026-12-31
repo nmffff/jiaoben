@@ -1,0 +1,182 @@
+"""离线无声回放。解码线程有界预读，界面线程按时间戳显示。"""
+
+from pathlib import Path
+from queue import Empty, Full, Queue
+from threading import Event
+from time import monotonic
+
+import cv2
+from PySide6.QtCore import Qt, QThread, QTimer
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QGridLayout,
+    QLabel,
+    QPushButton,
+)
+
+from .video import replay
+
+
+class Decoder(QThread):
+    def __init__(self, path: Path, start: float):
+        super().__init__()
+        self.path = path
+        self.offset = start
+        self.cancel = Event()
+        self.frames = Queue(maxsize=3)
+
+    def send(self, item) -> None:
+        while not self.cancel.is_set():
+            try:
+                self.frames.put(item, timeout=0.05)
+                return
+            except Full:
+                continue
+
+    def run(self) -> None:
+        try:
+            for stamp, frame in replay(
+                self.path, start=self.offset, cancel=self.cancel.is_set
+            ):
+                h, w = frame.shape[:2]
+                scale = min(1, 960 / w, 540 / h)
+                if scale < 1:
+                    frame = cv2.resize(
+                        frame, (max(1, round(w * scale)), max(1, round(h * scale)))
+                    )
+                self.send((stamp, frame))
+            self.send(None)
+        except InterruptedError:
+            return
+        except Exception as exc:
+            self.send(f"回放失败 · {exc}")
+
+
+class Player(QDialog):
+    def __init__(self, path: Path, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self.setWindowTitle("本地视频回放 · 静音")
+        self.resize(850, 560)
+        layout = QGridLayout(self)
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setMinimumSize(1, 1)
+        layout.addWidget(self.preview, 0, 0, 1, 7)
+        layout.setRowStretch(0, 1)
+        self.status = QLabel()
+        self.status.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.status, 1, 0, 1, 7)
+        self.offset = QDoubleSpinBox()
+        self.offset.setRange(0, 86400)
+        self.offset.setDecimals(3)
+        self.offset.setSuffix(" 秒")
+        self.speed = QComboBox()
+        self.speed.addItems(["0.25", "0.5", "1", "1.5", "2", "4"])
+        self.speed.setCurrentIndex(2)
+        self.speed.setToolTip("播放倍速")
+        self.loop = QCheckBox("循环")
+        self.toggle = QPushButton("暂停")
+        step = QPushButton("下一帧")
+        seek = QPushButton("跳转")
+        stop = QPushButton("停止 Esc")
+        for i, widget in enumerate(
+            [self.offset, seek, self.speed, self.loop, self.toggle, step, stop]
+        ):
+            layout.addWidget(widget, 2, i)
+        self.toggle.clicked.connect(self.toggle_play)
+        step.clicked.connect(self.single)
+        seek.clicked.connect(self.restart)
+        stop.clicked.connect(self.reject)
+        self.speed.currentIndexChanged.connect(self.reset_clock)
+        self.timer = QTimer(self)
+        self.timer.setInterval(10)
+        self.timer.timeout.connect(self.poll)
+        self.retry = QTimer(self)
+        self.retry.setSingleShot(True)
+        self.retry.timeout.connect(self.restart)
+        self.worker = None
+        self.closing = False
+        self.playing = True
+        self.restart()
+
+    def restart(self) -> None:
+        self.timer.stop()
+        if self.closing:
+            return
+        if self.worker and self.worker.isRunning():
+            self.worker.cancel.set()
+            if not self.retry.isActive():
+                self.retry.start(30)
+            return
+        self.retry.stop()
+        self.worker = Decoder(self.path, self.offset.value())
+        self.pending = self.stamp = None
+        self.advance = True
+        self.status.setText("读取中…")
+        self.preview.clear()
+        self.worker.start()
+        self.timer.start()
+
+    def reset_clock(self):
+        self.anchor = self.stamp
+        self.clock = monotonic()
+
+    def toggle_play(self):
+        self.playing = not self.playing
+        self.toggle.setText("暂停" if self.playing else "播放")
+        self.reset_clock()
+        if self.playing and not self.timer.isActive():
+            self.restart()
+
+    def single(self):
+        if self.playing:
+            self.toggle_play()
+        self.advance = True
+
+    def poll(self):
+        if not self.playing and not self.advance:
+            return
+        if self.pending is None:
+            try:
+                self.pending = self.worker.frames.get_nowait()
+            except Empty:
+                return
+        if self.pending is None or isinstance(self.pending, str):
+            self.timer.stop()
+            if self.pending is None and self.loop.isChecked():
+                self.restart()
+            else:
+                self.status.setText(self.pending or "回放结束")
+                if self.playing:
+                    self.toggle_play()
+            return
+        t, img = self.pending
+        if not self.advance and (t - self.anchor) > (monotonic() - self.clock) * float(
+            self.speed.currentText()
+        ):
+            return
+        self.stamp = t
+        if self.advance:
+            self.reset_clock()
+        self.advance = False
+        self.pending = None
+        h, w = img.shape[:2]
+        q = QImage(img.data, w, h, img.strides[0], QImage.Format_BGR888)
+        self.preview.setPixmap(
+            QPixmap.fromImage(q).scaled(self.preview.size(), Qt.KeepAspectRatio)
+        )
+        self.status.setText(f"{t:.3f} 秒")
+
+    def done(self, result: int):
+        self.closing = True
+        self.timer.stop()
+        self.worker.cancel.set()
+        if self.worker.isRunning():
+            QTimer.singleShot(40, lambda: self.done(result))
+            return
+        super().done(result)
