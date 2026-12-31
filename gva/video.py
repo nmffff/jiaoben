@@ -38,8 +38,15 @@ def replay(
     speed: float = 0,
     loops: int = 1,
     limit: int | None = None,
+    cancel=lambda: False,
 ):
-    if start < 0 or speed < 0 or loops < 1:
+    if (
+        not math.isfinite(start + speed)
+        or start < 0
+        or speed < 0
+        or loops < 1
+        or (limit is not None and limit < 1)
+    ):
         raise ValueError("回放参数错误")
     with path.open("rb") as f:
         header = f.read(12)
@@ -55,27 +62,52 @@ def replay(
             fps = cap.get(cv2.CAP_PROP_FPS)
             if not cap.isOpened() or not math.isfinite(fps) or fps <= 0:
                 raise ValueError("解码失败")
-            first = round(start * fps)
-            if first and not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
-                raise ValueError("跳转失败")
-            clock = time.monotonic()
-            n = 0
-            while limit is None or n < limit:
+            expected = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            previous = base = clock = None
+            decoded = sent = 0
+            # 从头按显示时间戳筛选。按平均帧率跳帧会错过变帧率录屏中的停顿。
+            while limit is None or sent < limit:
+                if cancel():
+                    raise InterruptedError("已停止")
                 ok, img = cap.read()
                 if not ok:
-                    if n == 0:
+                    if expected > decoded + 0.5:
+                        raise ValueError(
+                            f"解码提前结束，读到 {decoded} 帧，容器报告 {expected:g} 帧"
+                        )
+                    if not sent:
                         raise ValueError("指定位置无可读帧")
                     break
+                stamp = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                if (
+                    not math.isfinite(stamp)
+                    or stamp < 0
+                    or (previous is not None and stamp <= previous)
+                ):
+                    stamp = 0 if previous is None else previous + 1 / fps
+                previous = stamp
+                decoded += 1
+                if stamp + 1e-8 < start:
+                    continue
+                if base is None:
+                    base = stamp
+                    clock = time.monotonic()
                 if speed:
-                    time.sleep(max(0, clock + n / fps - time.monotonic()))
-                yield (first + n) / fps, img
-                n += 1
+                    time.sleep(
+                        max(0, clock + (stamp - base) / speed - time.monotonic())
+                    )
+                yield stamp, img
+                sent += 1
         finally:
             cap.release()
 
 
 def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dict:
     folder.mkdir(exist_ok=True, parents=True)
+    if any(folder.glob("frame-*.jpg")) or any(
+        (folder / f).exists() for f in ("analysis.json", "route.json")
+    ):
+        raise FileExistsError("输出目录已有分析结果，请使用新目录")
     prev = key = initial = None
     features = None
     events = []
@@ -85,11 +117,11 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
     segment = 0
     valid = True
     count = 0
-    for t, img in replay(path):
+    for t, img in replay(path, cancel=cancel):
         if cancel():
             raise InterruptedError("已停止")
         count += 1
-        gray = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (96, 54))
+        gray = cv2.cvtColor(cv2.resize(img, (96, 54)), cv2.COLOR_BGR2GRAY)
 
         def change(a, current=gray):
             return float(cv2.absdiff(current, a).mean())

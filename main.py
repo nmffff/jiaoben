@@ -1,6 +1,10 @@
 import argparse
+import json
 from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
+
+import cv2
 
 from gva.core import ROOT, create
 from gva.video import analyze
@@ -24,10 +28,27 @@ def main():
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
     if args.analyze:
+        args.out.mkdir(parents=True, exist_ok=True)
+        folder = Path(mkdtemp(prefix="batch-", dir=args.out))
+        summary = []
         for i, path in enumerate(args.analyze):
-            result = analyze(path, args.out / str(i))
-            print(i, result["frames"], result["cuts"], result["exported"])
-        print(args.out)
+            try:
+                result = analyze(path, folder / str(i))
+                row = dict(
+                    index=i,
+                    frames=result["frames"],
+                    cuts=result["cuts"],
+                    exported=result["exported"],
+                )
+            except (OSError, ValueError, cv2.error) as e:
+                row = dict(index=i, error=type(e).__name__)
+            summary.append(row)
+            print(row)
+        (folder / "batch.json").write_text(
+            json.dumps(summary, indent=2), encoding="utf8"
+        )
+        print(folder)
+        return int(any("error" in row for row in summary))
     elif args.simulate:
         a = create(args.route, args.config)
         while a.state == "running":
