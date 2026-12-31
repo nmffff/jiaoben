@@ -50,3 +50,20 @@ diagnostics.integrity 中 consistent 表示已读帧与现有声明吻合，susp
 ```
 
 不传 --tessdata 时只定位区域。启用后每标注帧至多识别三个区域，每次超时 8 秒。查看 report.json 的 regions 中的 ocr_suggestion 与 ocr_confidence。空建议表示拒识，缺字段表示未运行。框可能截断长句，必须对照完整原帧复核。建议不会写入真值、改变 interaction 或触发操作。
+
+## 按来源核对独立预测
+
+按 DATA_SOURCES.md 准备本地清单，先完成 --review。将仅查看留出图像的外部预测器输出冻结为 UTF-8 JSON 数组。每个留出标注时刻恰好一条，允许乱序，排除训练集。以下为格式示意，摘要应使用相应媒体的完整 SHA-256。
+
+```json
+[{"source_id":"clip-B","media_sha256":"替换为实际摘要","ms":0,"pose":{"map":"区域甲","floor":"1","position":[0.4,0.3]},"chests":[[0.2,0.5]]}]
+```
+
+定位拒识填 "pose": null，无检测填 "chests": []。坐标与标注使用相同的归一化坐标系，每轴 0 到 1，目标最多 256 个。运行
+
+```powershell
+python main.py --score datasets/manifest.json predictions.json --out runs
+.\GameVisionAgent.exe --score datasets/manifest.json predictions.json --out runs
+```
+
+两种入口任选一个。退出码 0 表示评分完成，2 表示数据或读取失败。score-*/report.json 包含两个输入文件摘要、逐来源及总计。定位按地图楼层完全相同且欧氏距离 ≤0.02 计 located，另计 rejected、wrong_area 和 wrong_position。画面目标独立按同一距离做最大一对一匹配，统计 tp、fp、fn。报告含来源标识，请保留本地。命令不运行模型，无法证明外部预测者从未查看答案，也不能证明材料授权。
