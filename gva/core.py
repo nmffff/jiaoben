@@ -32,7 +32,7 @@ class Route:
             raise ValueError("地图尺寸无效")
         for p in [self.start, *self.walls, *self.targets]:
             if len(p) != 2 or not all(
-                type(x) is int and 0 <= x < n for x, n in zip(p, self.size)
+                type(x) is int and 0 <= x < n for x, n in zip(p, self.size, strict=True)
             ):
                 raise ValueError("坐标越界")
         if (

@@ -113,7 +113,11 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
         if not trajectory or trajectory[-1]["pos"] != view.pos:
             if (
                 trajectory
-                and sum(abs(x - y) for x, y in zip(trajectory[-1]["pos"], view.pos)) > 1
+                and sum(
+                    abs(x - y)
+                    for x, y in zip(trajectory[-1]["pos"], view.pos, strict=True)
+                )
+                > 1
             ):
                 valid = False
             trajectory.append(dict(seconds=t, pos=view.pos, confidence=view.confidence))

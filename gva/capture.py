@@ -1,0 +1,76 @@
+"""Windows 前台窗口只读采样。未授权场景不调用。"""
+
+import ctypes
+import sys
+from ctypes import wintypes as wt
+from time import monotonic
+
+import cv2
+import numpy as np
+from PIL import ImageGrab
+
+
+def region(box: tuple[int, int, int, int], roi: tuple[float, float, float, float]):
+    x, y, w, h = box
+    left, t, r, b = roi
+    if not (0 <= left < r <= 1 and 0 <= t < b <= 1):
+        raise ValueError("区域越界")
+    result = x + round(left * w), y + round(t * h), x + round(r * w), y + round(b * h)
+    if result[0] >= result[2] or result[1] >= result[3]:
+        raise ValueError("空区域")
+    return result
+
+
+class Monitor:
+    def __init__(self, seconds: float = 3):
+        self.last = None
+        self.changed = 0.0
+        self.seconds = seconds
+
+    def classify(self, img: np.ndarray | None, now: float) -> str:
+        if img is None:
+            self.last = None
+            return "lost"
+        thumb = cv2.resize(img, (64, 36), interpolation=cv2.INTER_AREA)
+        if self.last is None or cv2.absdiff(thumb, self.last).mean() > 1:
+            self.changed = now
+            self.last = thumb
+        return "frozen" if now - self.changed >= self.seconds else "active"
+
+    def capture(self, title: str, roi=(0.0, 0.0, 1.0, 1.0)):
+        if sys.platform != "win32":
+            raise OSError("仅 Windows 支持只读捕获")
+        if not title.strip():
+            raise ValueError("需完整窗口标题")
+        api = ctypes.WinDLL("user32", use_last_error=True)
+        api.FindWindowW.restype = api.GetForegroundWindow.restype = wt.HWND
+        api.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
+        dpi = api.SetThreadDpiAwarenessContext
+        dpi.restype = wt.HANDLE
+        dpi.argtypes = [wt.HANDLE]
+        previous = dpi(-4)
+        if not previous:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            handle = api.FindWindowW(None, title)
+            if not handle:
+                return self.classify(None, monotonic()), None
+            hwnd = wt.HWND(handle)
+            if api.GetForegroundWindow() != handle or api.IsIconic(hwnd):
+                self.last = None
+                return "unfocused", None
+            rect = wt.RECT()
+            origin = wt.POINT()
+            if not api.GetClientRect(
+                hwnd, ctypes.byref(rect)
+            ) or not api.ClientToScreen(hwnd, ctypes.byref(origin)):
+                return self.classify(None, monotonic()), None
+            bounds = region((origin.x, origin.y, rect.right, rect.bottom), roi)
+            rgb = ImageGrab.grab(bbox=bounds, all_screens=True)
+            if api.GetForegroundWindow() != handle:
+                self.last = None
+                return "unfocused", None
+            img = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
+            return self.classify(img, monotonic()), img
+        finally:
+            dpi(previous)
