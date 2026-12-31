@@ -11,7 +11,7 @@ import numpy as np
 from scripts.evaluate_holdout import symbol, texture
 
 
-def make(root: Path, font_path: str | None = None) -> Path:
+def make(root: Path, font_path: str | None = None, *, wide: bool = False) -> Path:
     audit = root / "audit"
     inbox = root / "inbox"
     audit.mkdir(parents=True)
@@ -23,6 +23,7 @@ def make(root: Path, font_path: str | None = None) -> Path:
         (inbox / (digest + ".png")).write_bytes(raw)
         return digest
 
+    views = {}
     refs = []
     sources = []
     for i in range(4):
@@ -32,9 +33,19 @@ def make(root: Path, font_path: str | None = None) -> Path:
         if i in (1, 2):
             refs.append(dict(map=name, floor=floor, sha256=png(image)))
         path = audit / f"{i}.avi"
-        writer = cv2.VideoWriter(
-            str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (160, 112)
+        size = (
+            [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)][i]
+            if wide
+            else (160, 112)
         )
+        factor = i + 1 if wide else 1
+        if wide:
+            views[f"{size[0]}x{size[1]}"] = dict(
+                roi=[80, 64, 160 * factor, 112 * factor],
+                size=[160, 112],
+                anchor=[0.625, 0.375],
+            )
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, size)
         if not writer.isOpened():
             raise OSError("MJPEG")
         labels = []
@@ -60,12 +71,25 @@ def make(root: Path, font_path: str | None = None) -> Path:
                     fill=20,
                 )
                 crop[50:] = np.asarray(line)
+            if wide:
+                canvas = cv2.resize(texture(rng), size)
+                canvas[-40:-16, -60:-28] = symbol()
+                canvas[64 : 64 + 112 * factor, 80 : 80 + 160 * factor] = cv2.resize(
+                    crop, None, fx=factor, fy=factor, interpolation=cv2.INTER_NEAREST
+                )
+                crop = canvas
+                if targets:
+                    targets = [
+                        [(80 + 46 * factor) / size[0], (64 + 36 * factor) / size[1]]
+                    ]
             writer.write(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
             labels.append(
                 dict(
                     ms=j * 100,
                     reviewed=True,
-                    position=[(x + 80) / 480, (y + 56) / 360],
+                    position=[(x + 100) / 480, (y + 42) / 360]
+                    if wide
+                    else [(x + 80) / 480, (y + 56) / 360],
                     chests=targets,
                 )
             )
@@ -101,7 +125,14 @@ def make(root: Path, font_path: str | None = None) -> Path:
     manifest = audit / "manifest.json"
     manifest.write_text(json.dumps(dict(schema=1, sources=sources)), encoding="utf8")
     (inbox / "assets.json").write_text(
-        json.dumps(dict(approved=True, maps=refs, templates=[png(symbol())])),
+        json.dumps(
+            dict(
+                approved=True,
+                maps=refs,
+                templates=[png(symbol())],
+                **({"views": views} if wide else {}),
+            )
+        ),
         encoding="utf8",
     )
     return manifest
@@ -120,7 +151,9 @@ if __name__ == "__main__":
     from gva.scoring import blind_tasks
 
     base = Path(sys.argv[1])
-    approved = make(base, *sys.argv[2:])
+    approved = make(
+        base, *[x for x in sys.argv[2:] if x != "--wide"], wide="--wide" in sys.argv[2:]
+    )
     tasks = base / "audit/tasks.json"
     tasks.write_text(json.dumps(blind_tasks(approved)), encoding="utf8")
     bind(base / "inbox", tasks)

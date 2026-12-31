@@ -13,6 +13,7 @@ from .dataset import require
 from .decoder import Diagnostics
 from .review import annotated, regions
 from .scoring import _unique
+from .view import View, calibration
 from .vision import Atlas, classify_icons
 
 
@@ -59,7 +60,7 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
     spec = json.loads(config.decode("utf8"), object_pairs_hook=_unique)
     require(
         isinstance(spec, dict)
-        and set(spec) == {"approved", "tasks_sha256", "maps", "templates"}
+        and set(spec) - {"views"} == {"approved", "tasks_sha256", "maps", "templates"}
         and spec["approved"] is True,
         "预测授权",
     )
@@ -102,9 +103,11 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
         "参考数量",
     )
     maps = {}
+    transforms = {}
     for item in refs:
         require(
-            isinstance(item, dict) and set(item) == {"map", "floor", "sha256"},
+            isinstance(item, dict)
+            and set(item) - {"plane"} == {"map", "floor", "sha256"},
             "地图字段",
         )
         key = item["map"], item["floor"]
@@ -112,6 +115,8 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
             all(isinstance(x, str) and x.strip() for x in key) and key not in maps,
             "地图冲突",
         )
+        if "plane" in item:
+            transforms[key] = calibration(item["plane"])
         maps[key] = _digest(item["sha256"])
     images = set(maps.values()) | {_digest(x) for x in templates}
     require(len(images) == len(maps) + len(templates), "重复参考")
@@ -126,30 +131,35 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
         path = root / (digest + ".video")
         _verify(path, digest)
         for task, _, frame in annotated(path, requests, Diagnostics()):
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            h, w = gray.shape
-            require(w * h <= 640 * 480, "仅支持小视图，禁止自动裁切或缩放坐标")
+            view = View.parse(frame.shape[1], frame.shape[0], spec.get("views"))
+            gray = view.crop(frame)
             match = atlas.search(gray)
-            pose = None
+            pose = plane = None
+            status = "unresolved" if not match else "low_score"
             if match and match.score >= 0.55:
-                mh, mw = atlas.references[match.area].shape
-                x, y = match.center
-                pose = dict(
-                    map=match.area[0], floor=match.area[1], position=[x / mw, y / mh]
-                )
+                position = view.reference(match, atlas.references[match.area].shape)
+                status = "outside_reference"
+                if position is not None:
+                    pose = dict(
+                        map=match.area[0], floor=match.area[1], position=position
+                    )
+                    status = "accepted"
+                    if view.anchor and match.area in transforms:
+                        plane = (transforms[match.area] @ [*position, 1]).tolist()
             hits = classify_icons(gray, icons)
-            chests = [[hit.center[0] / w, hit.center[1] / h] for _, hit in hits]
+            chests = [view.screen(hit.center) for _, hit in hits]
             require(len(chests) <= 256, "目标超限")
             rows.append(dict(task, pose=pose, chests=chests))
             trace.append(
                 dict(
                     task,
                     pose_score=match.score if match else None,
-                    status="accepted"
-                    if pose
-                    else "low_score"
-                    if match
-                    else "unresolved",
+                    status=status,
+                    frame_size=view.frame,
+                    roi=view.roi,
+                    size=view.size,
+                    anchor=view.anchor,
+                    plane_xy=plane,
                     icon_scores=[hit.score for _, hit in hits],
                     ocr=regions(gray, model) if model else [],
                 )
