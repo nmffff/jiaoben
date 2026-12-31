@@ -21,6 +21,19 @@ def region(box: tuple[int, int, int, int], roi: tuple[float, float, float, float
     return result
 
 
+def client_box(api, hwnd: wt.HWND) -> tuple[int, int, int, int] | None:
+    rect = wt.RECT()
+    origin = wt.POINT()
+    if (
+        not api.GetClientRect(hwnd, ctypes.byref(rect))
+        or not api.ClientToScreen(hwnd, ctypes.byref(origin))
+        or rect.right <= 0
+        or rect.bottom <= 0
+    ):
+        return None
+    return origin.x, origin.y, rect.right, rect.bottom
+
+
 class Monitor:
     def __init__(self, seconds: float = 3):
         self.last = None
@@ -59,17 +72,24 @@ class Monitor:
             if api.GetForegroundWindow() != handle or api.IsIconic(hwnd):
                 self.last = None
                 return "unfocused", None
-            rect = wt.RECT()
-            origin = wt.POINT()
-            if not api.GetClientRect(
-                hwnd, ctypes.byref(rect)
-            ) or not api.ClientToScreen(hwnd, ctypes.byref(origin)):
+            before = client_box(api, hwnd)
+            if before is None:
                 return self.classify(None, monotonic()), None
-            bounds = region((origin.x, origin.y, rect.right, rect.bottom), roi)
+            bounds = region(before, roi)
             rgb = ImageGrab.grab(bbox=bounds, all_screens=True)
-            if api.GetForegroundWindow() != handle:
+            if (
+                api.GetForegroundWindow() != handle
+                or api.IsIconic(hwnd)
+                or api.FindWindowW(None, title) != handle
+            ):
                 self.last = None
                 return "unfocused", None
+            if client_box(api, hwnd) != before or rgb.size != (
+                bounds[2] - bounds[0],
+                bounds[3] - bounds[1],
+            ):
+                self.last = None
+                return "geometry_changed", None
             img = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
             return self.classify(img, monotonic()), img
         finally:

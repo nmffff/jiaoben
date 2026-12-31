@@ -287,7 +287,7 @@ class Agent:
         self.port.cancel()
         self.state = reason
 
-    def tick(self):
+    def tick(self, *, observation_status: str = "active"):
         if self.state != "running":
             return
         if len(self.actions) >= self.config["max_steps"]:
@@ -299,6 +299,26 @@ class Agent:
             if self.actions
             else 0
         )
+        # 在延迟队列推进前撤销，避免同一时刻的失焦与动作交付竞态。
+        if observation_status != "active":
+            self.stop("safety_stop")
+            self.pending = False
+            self.image = None
+            self.actions.append(
+                dict(
+                    time_ms=now,
+                    duration_ms=0,
+                    event=observation_status,
+                    kind="wait",
+                    point=None,
+                    target=self.route.targets[len(self.results)],
+                    reason="观察状态不安全，取消待执行动作",
+                    state=self.state,
+                    position=None,
+                    confidence=0,
+                )
+            )
+            return
         wait = self.port.advance()
         v = None
         if not wait:
