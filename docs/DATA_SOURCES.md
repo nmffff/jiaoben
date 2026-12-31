@@ -16,3 +16,8 @@
 本地执行 python -m gva.dataset datasets/manifest.json。schema 为 1，sources 为记录数组。每项须提供 source_id、name、version、map、floor、url（无凭据和查询参数的 HTTPS）、permission、reviewer、quality、acquired_utc、approved（审核确认为 true）、purposes、split。train 需要 training 用途，holdout 需要 evaluation。media 与 evidence 为清单目录下相对路径，并提供 media_sha256、evidence_sha256。frames 内每条含整数毫秒 ms、reviewed 为 true、地图位置 position 和画面宝箱中心列表 chests，点均为从左上角起的归一化 [x,y]。示例见 tests/test_dataset.py，测试字节仅验证规则。校验不替代许可真实性、媒体解码和真值人工复核。相同来源、链接、媒体摘要或地图楼层组合不得跨集。禁止将清单、证据或媒体入库。
 
 2026-12-31 UTC，synthetic-v3。scripts/evaluate_scene.py 用固定种子生成随机平滑纹理、矩形图标、噪声和已知裁剪真值。tests/test_integrity.py 用 PyAV 生成双视频轨和直播模式 MKV。4K 片段由 FFmpeg testsrc2 本地生成。无外部游戏素材或玩家数据。
+
+## 0.5 复核和使用
+gva.review.review 在授权记录校验后按显示时间逐帧核对来源，ms 必须命中四舍五入后的唯一帧。出现未命中、重复命中、修正时钟或完整性不明时拒绝。检查标注帧的低对比度、低边缘能量、相邻标注帧近重复。静止镜头也可能被标记。gva.review.import_split 在完整复核、摘要复查后按 train 或 holdout 读取，不复制视频。输入目录须在整个导入过程中保持只读。区域候选默认不识别文字。当前只有合成测试文件经过导入流程，未获得实际游戏录像或其许可。
+
+synthetic-v4 来自 scripts/evaluate_holdout.py 的程序化随机灰度图、裁剪仿射参数与自绘矩形图标，真值包括地图楼层、中心像素、视图到地图的变换角度、比例和多个图标中心。校准与留出按地图种子隔离。长片由本地 FFmpeg testsrc2 生成，无来源于真实游戏的帧。

@@ -19,3 +19,14 @@
 
 ## 0.4 完整性
 diagnostics.integrity 中 consistent 表示已读帧与现有声明吻合，suspect 表示可能截断或帧数冲突，unknown 表示缺少可靠证据，partial 表示仅索引读取局部。只有完整分析得到 consistent 才可进入后续路线校验。播放器可主动中止解码，跳转时需扫描目标之前的压缩包，长片可能有等待。
+
+## 0.5 离线资料与评估
+
+在程序目录用 PowerShell 运行以下入口。源码环境将 .\GameVisionAgent.exe 换成 python main.py。每次生成独立子目录，结果写入 report.json。
+
+```powershell
+.\GameVisionAgent.exe --evaluate --out .\runs
+.\GameVisionAgent.exe --review .\datasets\manifest.json --out .\runs
+```
+
+--evaluate 用独立随机种子生成校准和留出场景。--review 只使用已授权的本地清单，字段见 DATA_SOURCES.md。返回码 0 表示已完成且未触发复核项，1 表示有质量问题，2 表示准入或解码错误。发现质量问题时应核对原始标注和许可，不要通过更改审批值跳过审查。文字框只表示待识别区域，默认无文字识别引擎。两种入口均不操作游戏。

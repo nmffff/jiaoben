@@ -14,3 +14,15 @@ PyAV 16.1.0 的 LICENSE.txt 为三条款 BSD 形式，随包复制。独立下�
 **正式分发待审。** [FFmpeg 官方许可清单](https://ffmpeg.org/legal.html) 提醒单独检查外部库，特别是 libx264。不能根据 PyAV 许可或 avcodec 单个声明推断整个包可按 LGPL 分发。须核验具体构建的源码、补丁、各外部库授权以及源码提供和可替换性，或替换为经核实的构建再回归。OpenCV 自带的 FFmpeg 另行核查。
 
 构建脚本在 notices/binary-audit.json 登记构建环境的 PyAV 运行时元数据、目录包内常用动态库及 Windows 可执行文件的相对路径和 SHA-256，跳过符号链接。review 列出重点核查项，release_approved 固定为 false。未识别静态链接内容，不能代替逐项授权。仅供内部测试，不创建 Release。
+
+## 0.5 源码替换实验
+
+Linux 隔离环境使用 [FFmpeg n8.0.1](https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.0.1) 与 [PyAV 16.1.0 源码包](https://pypi.org/project/av/16.1.0/#files)。核对两个压缩包的 SHA-256 后，在装有 requirements.txt、GCC、make、Python 开发头、setuptools ≥77、Cython 3.1.8 的 Python 3.12 环境下从仓库根目录执行
+
+```sh
+bash scripts/build_codec_probe.sh /path/ffmpeg.tar.gz /path/av-16.1.0.tar.gz /tmp/new-codec-probe
+```
+
+脚本要求新建目录。使用动态库，禁用自动探测、网络、GPL、nonfree、version3 和外部编码器。当前实验不启用 x86 汇编优化。复现脚本省略了首次配置中因缺 zlib 未生效的 PNG 解码器。源码编译与探测仅用于隔离测试，未改默认安装依赖。当前 Windows 测试包仍走原始轮子。
+
+默认环境 python -m scripts.codec_check 发现 libx264 和 libx265，候选环境的 PyAV 报告 FFmpeg 8.0.1、LGPL version 2.1 or later，未注册上述两个编码器，已找到 MJPEG/MPEG-4 编解码及 H.264、HEVC、VP9 解码接口。仅验证注册不能证明每种格式实播成功。探测只覆盖 PyAV 及探测时 Linux 进程已加载的库。OpenCV 另带编解码实现。Windows 后续须在隔离 runner 构建相同功能集的 DLL 和导入库，重新编译 PyAV、验证包内 DLL 来源及无系统回退，再核对 Qt、OpenCV、对应源码、替换测试和其他分发义务。任何 candidate 值均不构成发布许可。

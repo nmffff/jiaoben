@@ -1,0 +1,190 @@
+{
+  "calibration_seed": 736,
+  "holdout_seed": 8421,
+  "calibration": {
+    "rates": [
+      0.038461538461538464,
+      0.0,
+      0.0,
+      0.0,
+      0.9864864864864865
+    ],
+    "counts": [
+      24,
+      0,
+      0,
+      0,
+      72
+    ]
+  },
+  "cases": {
+    "wrong": {
+      "n": 12,
+      "correct": 0,
+      "rejected": 12,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 0.0,
+      "selective_risk": null,
+      "calibrated_brier": 0.0,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": null,
+      "miss_rate": 0.0
+    },
+    "periodic": {
+      "n": 12,
+      "correct": 0,
+      "rejected": 12,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 0.0,
+      "selective_risk": null,
+      "calibrated_brier": 0.0,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": null,
+      "miss_rate": 0.0
+    },
+    "dark": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00018261504747991162,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": [
+        0.16042891635925308,
+        0.01770859365451258,
+        0.0002785266436527267
+      ],
+      "miss_rate": 0.0
+    },
+    "occluded": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00018261504747991162,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": [
+        0.176007136382979,
+        0.008269421496557072,
+        0.0001685687907765021
+      ],
+      "miss_rate": 0.0
+    },
+    "bright": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00018261504747991162,
+      "raw_brier": 6.430104275472188e-05,
+      "p95_px_deg_scale": [
+        0.1828406823979817,
+        0.014067875289813967,
+        0.00019898971428995436
+      ],
+      "miss_rate": 0.0
+    },
+    "scale": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00018261504747991162,
+      "raw_brier": 0.0,
+      "p95_px_deg_scale": [
+        0.15470070505906244,
+        0.011756695322989685,
+        0.0001404559702666952
+      ],
+      "miss_rate": 0.0
+    },
+    "rotation": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00018261504747991162,
+      "raw_brier": 1.9294211165839153e-05,
+      "p95_px_deg_scale": [
+        0.1656374062826865,
+        0.007462996835592146,
+        0.00015483874288107488
+      ],
+      "miss_rate": 0.0
+    },
+    "blur": {
+      "n": 12,
+      "correct": 12,
+      "rejected": 0,
+      "wrong": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "selective_risk": 0.0,
+      "calibrated_brier": 0.00018261504747991162,
+      "raw_brier": 0.0044027681775578404,
+      "p95_px_deg_scale": [
+        0.19953041473313518,
+        0.03830295542561258,
+        0.0006477000258082621
+      ],
+      "miss_rate": 0.0
+    }
+  },
+  "total": {
+    "n": 96,
+    "correct": 72,
+    "rejected": 24,
+    "wrong": 0,
+    "tp": 144,
+    "fp": 0,
+    "fn": 0,
+    "coverage": 0.75,
+    "selective_risk": 0.0,
+    "calibrated_brier": 0.0001369612856099337,
+    "raw_brier": 0.0005607954289348002,
+    "p95_px_deg_scale": [
+      0.18663363388126575,
+      0.016126029847805513,
+      0.0003708755177979253
+    ],
+    "miss_rate": 0.0
+  },
+  "raw_brier": 0.0005607954289348003,
+  "brier": 0.0001369612856099337,
+  "p95_px": 0.18663363388126575,
+  "p95_deg": 0.016126029847814218,
+  "p95_scale": 0.0003708755177979253
+}
