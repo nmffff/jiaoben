@@ -47,10 +47,15 @@ def test_isolated_prediction(tmp_path, monkeypatch):
     tasks = inbox / "tasks.json"
     rows = json.loads(tasks.read_text())
     config = json.loads(spec.read_text())
+    first = inbox / (rows[0]["media_sha256"] + ".video")
+    original = first.read_bytes()
+    first.write_bytes(b"corrupt")
+    call("--predict", inbox, code=2)
+    first.write_bytes(original)
     for bad in (
         [dict(rows[0], position=[0, 0])],
         [rows[0], rows[0]],
-        [dict(rows[0], ms=77)],
+        [dict(rows[0], ms=77), *rows[1:]],
     ):
         tasks.write_text(json.dumps(bad), encoding="utf8")
         config["tasks_sha256"] = hashlib.sha256(tasks.read_bytes()).hexdigest()

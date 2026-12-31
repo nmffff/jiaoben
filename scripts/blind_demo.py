@@ -11,7 +11,7 @@ import numpy as np
 from scripts.evaluate_holdout import symbol, texture
 
 
-def make(root: Path) -> Path:
+def make(root: Path, font_path: str | None = None) -> Path:
     audit = root / "audit"
     inbox = root / "inbox"
     audit.mkdir(parents=True)
@@ -48,6 +48,18 @@ def make(root: Path) -> Path:
                     icon[:, 8:] = crop[24:48, 38:62]
                 crop[24:48, 30:62] = icon
                 targets = [[46 / 160, 36 / 112]]
+            if font_path and j == 1:
+                from PIL import Image, ImageDraw, ImageFont
+
+                line = Image.new("L", (160, 62), 240)
+                ImageDraw.Draw(line).text(
+                    (80, 31),
+                    ("确认", "打开", "打开商店", "调查")[i],
+                    font=ImageFont.truetype(font_path, 26),
+                    anchor="mm",
+                    fill=20,
+                )
+                crop[50:] = np.asarray(line)
             writer.write(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
             labels.append(
                 dict(
@@ -108,7 +120,7 @@ if __name__ == "__main__":
     from gva.scoring import blind_tasks
 
     base = Path(sys.argv[1])
-    approved = make(base)
+    approved = make(base, *sys.argv[2:])
     tasks = base / "audit/tasks.json"
     tasks.write_text(json.dumps(blind_tasks(approved)), encoding="utf8")
     bind(base / "inbox", tasks)
