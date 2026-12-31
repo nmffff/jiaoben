@@ -1,0 +1,200 @@
+from pathlib import Path
+from threading import Event
+from tempfile import TemporaryDirectory
+from PySide6.QtCore import Qt, QThread, Signal, QTimer
+from PySide6.QtGui import QImage, QPixmap, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QWidget,
+    QComboBox,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QFileDialog,
+    QProgressBar,
+    QPlainTextEdit,
+    QGridLayout,
+    QSpinBox,
+)
+from .core import create
+from .video import analyze, download
+
+
+class Worker(QThread):
+    done = Signal(str)
+
+    def __init__(self, src, folder, size):
+        super().__init__()
+        self.src, self.folder, self.size = src, folder, size
+        self.cancel = Event()
+
+    def run(self):
+        try:
+            with TemporaryDirectory() as tmp:
+                path = (
+                    download(self.src, Path(tmp))
+                    if "://" in self.src
+                    else Path(self.src)
+                )
+                r = analyze(path, self.folder, self.size, self.cancel.is_set)
+                self.done.emit(
+                    f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
+                )
+        except InterruptedError:
+            self.done.emit("分析停止")
+        except Exception as e:
+            self.done.emit(f"分析失败 {type(e).__name__}，请检查格式、网络及文件权限")
+
+
+class Window(QWidget):
+    def __init__(self, route, config, output):
+        super().__init__()
+        self.config, self.output = config, output
+        self.agent = self.worker = None
+        self.setWindowTitle("GameVisionAgent · 离线实验室")
+        self.resize(900, 700)
+        self.setStyleSheet("""QWidget{background:#101924;color:#e2edf7;font:15px "Microsoft YaHei UI"}
+        QPushButton,QComboBox,QSpinBox,QLineEdit,QPlainTextEdit{padding:9px;background:#1e3042;border-radius:6px}
+        QPushButton:hover{background:#306083} QProgressBar::chunk{background:#33bcb1}
+        QProgressBar{background:#26384a;text-align:center}""")
+        grid = QGridLayout(self)
+        grid.setSpacing(12)
+        grid.setContentsMargins(24, 24, 24, 24)
+
+        def put(w, row, col, width=1):
+            grid.addWidget(w, row, col, 1, width)
+            return w
+
+        def button(title, cb, row, col):
+            b = put(QPushButton(title), row, col)
+            b.clicked.connect(cb)
+            return b
+
+        game = put(QComboBox(), 0, 0, 2)
+        game.addItem("崩坏：星穹铁道  /  仅离线模拟")
+        put(QLabel("设置 · 每步毫秒"), 0, 2)
+        self.speed = put(QSpinBox(), 0, 3)
+        self.speed.setRange(1, 10000)
+        self.speed.setValue(create(route, config).config["interval_ms"])
+        self.source = put(QLineEdit(), 1, 0, 2)
+        self.source.setPlaceholderText("仅输入有权使用的本地视频或 HTTPS 直链")
+        button(
+            "导入视频",
+            lambda: self.pick(self.source, "视频 (*.avi *.mp4 *.mov *.mkv)"),
+            1,
+            2,
+        )
+        button("分析视频", self.analysis, 1, 3)
+        self.route = put(QLineEdit(str(route)), 2, 0, 3)
+        button("选择路线", lambda: self.pick(self.route, "路线 (*.json)"), 2, 3)
+        self.screen = put(
+            QLabel("合成地图预览   /   青色角色   金色目标   绿色已开"), 3, 0, 4
+        )
+        self.screen.setAlignment(Qt.AlignCenter)
+        grid.setRowStretch(3, 1)
+        self.status = put(QLabel("待命"), 4, 0, 2)
+        self.progress = put(QProgressBar(), 4, 2, 2)
+        button("开始任务", self.start, 5, 0).setStyleSheet("background:#126d68")
+        button("暂停", self.pause, 5, 1)
+        button("继续", self.resume, 5, 2)
+        button("停止  Esc", self.stop, 5, 3).setStyleSheet("background:#993e51")
+        self.log = put(QPlainTextEdit(), 6, 0, 4)
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(300)
+        self.log.setMaximumHeight(135)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.step)
+        self.shortcut = QShortcut("Esc", self)
+        self.shortcut.activated.connect(self.stop)
+
+    def pick(self, field, pattern):
+        path, _ = QFileDialog.getOpenFileName(self, "选择文件", "", pattern)
+        if path:
+            field.setText(path)
+
+    def analysis(self):
+        if self.worker and self.worker.isRunning():
+            return
+        try:
+            size = create(Path(self.route.text()), self.config).route.size
+            self.worker = Worker(self.source.text().strip(), self.output(), size)
+            self.worker.done.connect(self.log.appendPlainText)
+            self.worker.start()
+            self.log.appendPlainText("正在分析视频…")
+        except Exception as e:
+            self.log.appendPlainText(str(e))
+
+    def start(self):
+        if self.agent and self.agent.state == "running":
+            return
+        try:
+            self.agent = create(Path(self.route.text()), self.config)
+            self.folder = self.output()
+            self.progress.setRange(0, len(self.agent.route.targets))
+            self.resume()
+        except Exception as e:
+            self.log.appendPlainText(str(e))
+
+    def pause(self):
+        if self.timer.isActive():
+            self.timer.stop()
+            self.status.setText("已暂停")
+
+    def resume(self):
+        if self.agent and self.agent.state == "running":
+            self.speed.setEnabled(False)
+            self.agent.config["interval_ms"] = self.speed.value()
+            self.timer.start(self.speed.value())
+            self.status.setText("运行中")
+
+    def step(self):
+        a = self.agent
+        try:
+            a.tick()
+            if a.image is not None:
+                h, w = a.image.shape[:2]
+                q = QImage(a.image.data, w, h, a.image.strides[0], QImage.Format_BGR888)
+                self.screen.setPixmap(
+                    QPixmap.fromImage(q).scaled(550, 300, Qt.KeepAspectRatio)
+                )
+            self.progress.setValue(len(a.results))
+            self.count = sum(r["result"] == "collected" for r in a.results)
+            self.status.setText(f"运行中 · 本次收集 {self.count}")
+            self.log.appendPlainText(str(a.actions[-1]["reason"]))
+        except Exception as e:
+            a.stop("error")
+            self.log.appendPlainText(str(e))
+        if a.state != "running":
+            self.finish()
+
+    def finish(self):
+        self.timer.stop()
+        self.speed.setEnabled(True)
+        self.status.setText(
+            f"任务结束 {self.agent.state} · 收集 {sum(r['result'] == 'collected' for r in self.agent.results)}"
+        )
+        try:
+            self.agent.save(self.folder)
+            self.log.appendPlainText(f"报告 {self.folder}")
+        except Exception as e:
+            self.log.appendPlainText(str(e))
+
+    def stop(self):
+        if self.worker:
+            self.worker.cancel.set()
+        if self.agent and self.agent.state == "running":
+            self.agent.stop()
+            self.finish()
+
+    def closeEvent(self, event):
+        self.stop()
+        if self.worker and self.worker.isRunning():
+            event.ignore()
+            QTimer.singleShot(200, self.close)
+
+
+def launch(route, config, output):
+    app = QApplication([])
+    window = Window(route, config, output)
+    window.show()
+    return app.exec()
