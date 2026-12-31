@@ -37,6 +37,7 @@ def main():
         metavar=("MANIFEST", "PREDICTIONS"),
         help="独立评估本地留出预测",
     )
+    mode.add_argument("--blind-tasks", type=Path, help="导出不含真值的留出任务索引")
     mode.add_argument("--review", type=Path, help="只读复核本地授权清单与视频")
     mode.add_argument(
         "--evaluate", action="store_true", help="运行独立合成地图留出评估"
@@ -94,11 +95,13 @@ def main():
         from gva.gui import smoke
 
         return smoke(args.out)
-    if args.review or args.evaluate or args.score:
+    if args.review or args.evaluate or args.score or args.blind_tasks:
         args.out.mkdir(parents=True, exist_ok=True)
         folder = Path(
             mkdtemp(
-                prefix="score-"
+                prefix="blind-"
+                if args.blind_tasks
+                else "score-"
                 if args.score
                 else "review-"
                 if args.review
@@ -107,6 +110,15 @@ def main():
             )
         )
         try:
+            if args.blind_tasks:
+                from gva.scoring import blind_tasks
+
+                tasks = blind_tasks(args.blind_tasks)
+                (folder / "tasks.json").write_text(
+                    json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf8"
+                )
+                print(folder)
+                return 0
             if args.score:
                 from gva.scoring import score
 

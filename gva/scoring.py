@@ -130,3 +130,21 @@ def score(manifest: Path, predictions: Path) -> dict:
         total=total,
         sources=groups,
     )
+
+
+def blind_tasks(manifest: Path) -> list[dict]:
+    """审核端只投影对齐键，耗尽导入器并通过完整性检查后才允许写出。"""
+    data = json.loads(manifest.read_text(encoding="utf8"), object_pairs_hook=_unique)
+    tasks = []
+    areas = {}
+    for area, label, _ in import_split(
+        manifest.parent, data, "holdout", include_source=True
+    ):
+        digest = label["media_sha256"]
+        require(areas.setdefault(digest, area) == area, "同一媒体楼层冲突")
+        _targets(label["chests"])
+        tasks.append({key: label[key] for key in ("source_id", "media_sha256", "ms")})
+    require(bool(tasks), "留出任务为空")
+    return sorted(
+        tasks, key=lambda row: (row["source_id"], row["media_sha256"], row["ms"])
+    )

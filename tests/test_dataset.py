@@ -180,7 +180,26 @@ def test_independent_score(tmp_path, manifest, monkeypatch):
         assert ("total" in report) == (status == 0)
         return report
 
-    report = run(rows[::-1], 0)
+    def export(status):
+        out = tmp_path / f"blind{status}"
+        m.write_text(json.dumps(manifest), encoding="utf8")
+        monkeypatch.setattr(
+            sys, "argv", ["main", "--blind-tasks", str(m), "--out", str(out)]
+        )
+        assert main() == status
+        return list(out.glob("blind-*/tasks.json"))
+
+    (path,) = export(0)
+    tasks = json.loads(path.read_text(encoding="utf8"))
+    assert tasks == [
+        dict(source_id="1", media_sha256=r["media_sha256"], ms=i * 100)
+        for i in range(4)
+    ]
+    predictions = [
+        dict(task, pose=row["pose"], chests=row["chests"])
+        for task, row in zip(tasks, rows, strict=True)
+    ]
+    report = run(predictions[::-1], 0)
     assert report["sources"] == {
         "1": dict(
             frames=4,
@@ -209,6 +228,7 @@ def test_independent_score(tmp_path, manifest, monkeypatch):
     run([dict(rows[0], chests=[[0.2, 0.5], [0.2, 0.5]]), *rows[1:]])
     r["frames"].append(dict(frame, position=[0.9, 0.9]))
     run(rows)
+    assert not export(2)
     r["frames"].pop()
     r["frames"][0].pop("position")
     run(rows)
