@@ -65,3 +65,21 @@ jobs:
           name: GameVisionAgent-Windows-x64
           path: dist/GameVisionAgent/
           include-hidden-files: true
+      - name: Rebuild with alternative PyAV and verify loaded decoder
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install --only-binary=:all: av==17.1.0
+          if ($LASTEXITCODE) { throw 'alternate install failed' }
+          python -m pytest -q tests/test_bframes.py
+          if ($LASTEXITCODE) { throw 'alternate B-frame tests failed' }
+          python -m PyInstaller --clean --noconfirm --windowed --distpath alternate --workpath alt-work --name GameVisionAgent --add-data routes:routes --add-data config:config main.py
+          if ($LASTEXITCODE) { throw 'alternate build failed' }
+          python scripts/notices.py alternate/GameVisionAgent
+          if ($LASTEXITCODE) { throw 'alternate packaged codec probe failed' }
+          python scripts/compare_codecs.py dist/GameVisionAgent alternate/GameVisionAgent runs/codecs.json
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Windows-codec-comparison
+          path: runs/codecs.json
+          if-no-files-found: error
