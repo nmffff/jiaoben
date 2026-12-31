@@ -1,6 +1,7 @@
 """仅做离线证据提取，不发送操作。所有坐标为像素。"""
 
 from dataclasses import dataclass
+from functools import lru_cache
 from math import atan2, degrees, hypot
 from typing import Callable, Protocol
 
@@ -200,44 +201,50 @@ class Detection:
     score: float
 
 
+@lru_cache(maxsize=32)
+def _planes(h: int, w: int) -> tuple[np.ndarray, np.ndarray]:
+    y, x = np.indices((h, w))
+    masks = []
+    for grid, length in ((x, w), (y, h)):
+        for cut in (length // 2, round(length * 0.75)):
+            masks.extend((grid < cut, grid >= length - cut))
+    for i in range(1, 16):
+        if i % 4:
+            t = i * np.pi / 8
+            masks.append(
+                (x - (w - 1) / 2) * np.cos(t) + (y - (h - 1) / 2) * np.sin(t) > 0
+            )
+    weights = np.array(masks, np.float32).reshape(len(masks), -1)
+    return weights, weights.sum(axis=1)
+
+
 def _visible(patch: np.ndarray, reference: np.ndarray) -> float:
-    """只允许一个连续半面被遮挡。可见面必须同时包含多处对比变化。"""
+    """一次计算各方向的区域矩，要求可见侧相关且遮挡侧不相关。"""
     h, w = patch.shape
-    best = 0.0
-    for a, b in ((patch, reference), (patch.T, reference.T)):
-        for cut in (a.shape[1] // 2, round(a.shape[1] * 0.75)):
-            for step in (1, -1):
-                region = a[:, ::step]
-                model = b[:, ::step]
-                if model[:, :cut].size < 110:
-                    continue
-                v = float(
-                    cv2.matchTemplate(
-                        region[:, :cut], model[:, :cut], cv2.TM_CCOEFF_NORMED
-                    )[0, 0]
-                )
-                if v < 0.89 or v <= best or model[:, :cut].std() < 12:
-                    continue
-                other = float(
-                    cv2.matchTemplate(
-                        region[:, cut:], model[:, cut:], cv2.TM_CCOEFF_NORMED
-                    )[0, 0]
-                )
-                if other < 0.30:
-                    best = v
-    return best
+    if h * w > 16384:
+        return 0.0
+    masks, count = _planes(h, w)
+    a, b = (img.astype(np.float32).ravel() - 128 for img in (patch, reference))
+    terms = np.stack((a, b, a * a, b * b, a * b))
+    sums = cv2.gemm(terms, masks, 1, None, 0, flags=cv2.GEMM_2_T)
+
+    def correlation(values, n):
+        x, y, xx, yy, xy = values
+        var_x = np.maximum(0, xx - x * x / n)
+        var_y = np.maximum(0, yy - y * y / n)
+        return (xy - x * y / n) / np.sqrt(np.maximum(1, var_x * var_y)), var_y / n
+
+    score, variance = correlation(sums, count)
+    other, _ = correlation(terms.sum(axis=1, keepdims=True) - sums, h * w - count)
+    valid = (variance >= 144) & (count >= 110) & (other < 0.30)
+    valid[8:] &= score[8:] >= 0.91
+    return float(np.max(score, where=valid, initial=0))
 
 
-def detect(
-    image: np.ndarray, icon: np.ndarray, threshold: float = 0.84
-) -> list[Detection]:
-    """全图相关与可见半面复核，弱候选不得仅凭整体分数通过。"""
-    if min(icon.shape) < 8 or icon.std() < 5:
-        return []
-    hits = []
-    partial = []
-    tiny = []
-    seen = set()
+@lru_cache(maxsize=4)
+def _bank(data: bytes, shape: tuple, dtype: np.dtype) -> list:
+    icon = np.frombuffer(data, dtype=dtype).reshape(shape)
+    bank = []
     for scale in (
         0.42,
         0.45,
@@ -267,32 +274,67 @@ def detect(
     ):
         template = cv2.resize(icon, None, fx=scale, fy=scale)
         h, w = template.shape
-        if (h, w) in seen or h > image.shape[0] or w > image.shape[1]:
-            continue
-        seen.add((h, w))
+        models = []
         for angle in range(-54, 55, 6):
-            rotated = cv2.warpAffine(
-                template,
-                cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1),
-                (w, h),
-                borderMode=cv2.BORDER_REPLICATE,
+            models.append(
+                cv2.warpAffine(
+                    template,
+                    cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1),
+                    (w, h),
+                    borderMode=cv2.BORDER_REPLICATE,
+                )
             )
-            corr = cv2.matchTemplate(image, rotated, cv2.TM_CCOEFF_NORMED)
+        bank.append((scale, models))
+    return bank
+
+
+def detect(
+    image: np.ndarray, icon: np.ndarray, threshold: float = 0.84
+) -> list[Detection]:
+    """全图相关与可见半面复核，弱候选不得仅凭整体分数通过。"""
+    if min(icon.shape) < 8 or icon.std() < 5:
+        return []
+    hits = []
+    partial = []
+    tiny = []
+    key = (icon.tobytes(), icon.shape, icon.dtype)
+    # 大模板不进常驻缓存，限制跨帧保留量。
+    build = _bank if icon.nbytes <= 4096 else _bank.__wrapped__
+    for scale, models in build(*key):
+        h, w = models[0].shape
+        if h > image.shape[0] or w > image.shape[1]:
+            continue
+        # 每隔 18 度提出搜索区域，原尺寸复核相邻角度。
+        for index in range(0, len(models), 3):
+            corr = cv2.matchTemplate(image, models[index], cv2.TM_CCOEFF_NORMED)
             for _ in range(20):
-                _, peak, _, (x, y) = cv2.minMaxLoc(corr)
-                if peak < 0.49:
+                _, coarse, _, (u, v) = cv2.minMaxLoc(corr)
+                if coarse < (0.52 if min(h, w) < 15 else 0.40):
                     break
                 corr[
-                    max(0, y - h // 2) : y + h // 2 + 1,
-                    max(0, x - w // 2) : x + w // 2 + 1,
+                    max(0, v - h // 2) : v + h // 2 + 1,
+                    max(0, u - w // 2) : u + w // 2 + 1,
                 ] = -1
-                center = (x + w // 2, y + h // 2)
-                if peak >= threshold:
-                    hits.append(Detection(center, (w, h), peak))
-                elif scale <= 0.70 and peak >= 0.65:
-                    tiny.append((peak, center, scale, angle))
-                elif min(h, w) >= 15 and abs(angle) <= 24:
-                    partial.append((peak, x, y, rotated))
+                left, top = max(0, u - 3), max(0, v - 3)
+                roi = image[top : v + h + 3, left : u + w + 3]
+                for j in range(max(0, index - 1), min(len(models), index + 2)):
+                    angle = j * 6 - 54
+                    rotated = models[j]
+                    peak, x, y = coarse, u, v
+                    if j != index:
+                        _, peak, _, (dx, dy) = cv2.minMaxLoc(
+                            cv2.matchTemplate(roi, rotated, cv2.TM_CCOEFF_NORMED)
+                        )
+                        x, y = left + dx, top + dy
+                    if peak < 0.49:
+                        continue
+                    center = (x + w // 2, y + h // 2)
+                    if peak >= threshold:
+                        hits.append(Detection(center, (w, h), peak))
+                    elif scale <= 0.70 and peak >= 0.65:
+                        tiny.append((peak, center, scale, angle))
+                    elif min(h, w) >= 15 and abs(angle) <= 24:
+                        partial.append((peak, x, y, rotated))
     # 小目标在同一个取整尺寸内仍有多个采样相位。只对局部候选加密，不改变接受阈值。
     for _, (cx, cy), base, angle in sorted(tiny, reverse=True)[:32]:
         if any(

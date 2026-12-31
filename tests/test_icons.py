@@ -57,3 +57,27 @@ def test_high_conflict(monkeypatch, area, pos, angle, scale):
 def test_ocr_missing(tmp_path):
     with pytest.raises(FileNotFoundError):
         read_line(np.zeros((20, 100), np.uint8), tmp_path)
+
+
+def test_bank_snapshot():
+    from gva.vision import _bank
+
+    original = symbol()
+    image = np.pad(original, 14)
+    _bank.cache_clear()
+    assert detect(image, original)
+    assert detect(image, original.copy())
+    assert _bank.cache_info().hits == 1
+    original[:] = np.flipud(original)
+    detect(image, original)
+    assert _bank.cache_info().misses == 2
+
+
+def test_oblique_evidence():
+    from gva.vision import _visible
+
+    icon = symbol()
+    y, x = np.indices(icon.shape)
+    crop = np.where(x - 16 > y - 12, icon, 95).astype(np.uint8)
+    assert _visible(crop, icon) > 0.95
+    assert _visible(icon, icon) == 0
