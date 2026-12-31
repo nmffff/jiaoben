@@ -68,3 +68,18 @@ def test_bad_view(roi):
         View.parse(
             1920, 1080, {"1920x1080": dict(roi=roi, size=[160, 112], anchor=None)}
         )
+
+
+def test_series_target_reset(tmp_path):
+    manifest = make(tmp_path, series=81732)
+    tasks = tmp_path / "approved.json"
+    tasks.write_text(json.dumps(blind_tasks(manifest)))
+    inbox = tmp_path / "inbox"
+    bind(inbox, tasks)
+    rows, trace = predict(inbox)
+    for row, frame in zip(rows, trace["frames"], strict=True):
+        assert frame["roi"] == (80, 64, 160, 112)
+        expected = row["source_id"] != "s3" and row["ms"] == 100
+        assert frame["temporal_count"] == int(expected)
+        if row["ms"] in (200, 400, 600):
+            assert row["chests"] == []
