@@ -45,6 +45,8 @@ def main():
     )
     mode.add_argument("--analyze", nargs="+", type=Path)
     mode.add_argument("--ocr-line", type=Path, help="识别已授权单行中文图片")
+    p.add_argument("--predict-timeout", type=float, default=1800, help="预测总超时秒数")
+    p.add_argument("--cancel-file", type=Path, help="此文件出现即取消预测")
     p.add_argument("--tessdata", type=Path)
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
@@ -114,18 +116,15 @@ def main():
         )
         try:
             if args.predict:
-                from gva.predict import predict
+                from gva.prediction_job import run_prediction
 
-                cv2.setNumThreads(1)
-                rows, trace = predict(args.predict, args.tessdata)
-                (folder / "trace.json").write_text(
-                    json.dumps(trace, ensure_ascii=False, indent=2), encoding="utf8"
+                run_prediction(
+                    args.predict,
+                    args.tessdata,
+                    folder,
+                    args.predict_timeout,
+                    args.cancel_file,
                 )
-                temp = folder / "predictions.tmp"
-                temp.write_text(
-                    json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf8"
-                )
-                temp.replace(folder / "predictions.json")
                 print(folder)
                 return 0
             if args.blind_tasks:

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from collections import defaultdict
+from itertools import islice
 from pathlib import Path
 
 import cv2
@@ -48,13 +49,19 @@ def _image(root: Path, digest: str, limit: int) -> np.ndarray:
 
 def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
     root = root.resolve(strict=True)
-    entries = list(root.iterdir())
+    entries = list(islice(root.iterdir(), 271))
+    require(len(entries) <= 270, "预测文件过多")
     require(
         all(
             p.is_file() and not p.is_symlink() and p.resolve().parent == root
             for p in entries
         ),
         "预测目录只允许普通文件",
+    )
+    require(
+        (root / "assets.json").stat().st_size <= 65536
+        and (root / "tasks.json").stat().st_size <= 1048576,
+        "清单大小超限",
     )
     config = (root / "assets.json").read_bytes()
     spec = json.loads(config.decode("utf8"), object_pairs_hook=_unique)
@@ -67,7 +74,7 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
     raw = (root / "tasks.json").read_bytes()
     require(hashlib.sha256(raw).hexdigest() == spec["tasks_sha256"], "任务摘要")
     tasks = json.loads(raw.decode("utf8"), object_pairs_hook=_unique)
-    require(isinstance(tasks, list) and bool(tasks), "任务为空")
+    require(isinstance(tasks, list) and 0 < len(tasks) <= 4096, "任务为空或超过4096条")
     grouped = defaultdict(list)
     seen = set()
     sources = {}
@@ -82,7 +89,7 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
         require(
             isinstance(source, str)
             and source.strip() == source
-            and bool(source)
+            and 0 < len(source) <= 128
             and type(ms) is int
             and ms >= 0,
             "任务键",
@@ -112,7 +119,8 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
         )
         key = item["map"], item["floor"]
         require(
-            all(isinstance(x, str) and x.strip() for x in key) and key not in maps,
+            all(isinstance(x, str) and x.strip() and len(x) <= 128 for x in key)
+            and key not in maps,
             "地图冲突",
         )
         if "plane" in item:
@@ -126,6 +134,7 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
         require((model / "chi_sim.traineddata").is_file(), "OCR 模型")
     atlas = Atlas({area: _image(root, d, 4096 * 2160) for area, d in maps.items()})
     icons = {d: _image(root, d, 4096) for d in templates}
+    remaining = 24 * 1024**2
     rows, trace = [], []
     for digest, requests in grouped.items():
         path = root / (digest + ".video")
@@ -164,6 +173,10 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
                     ocr=regions(gray, model) if model else [],
                 )
             )
+            remaining -= len(
+                json.dumps([rows[-1], trace[-1]], ensure_ascii=False).encode()
+            )
+            require(remaining >= 0, "诊断记录超过预算")
         _verify(path, digest)
     return rows, dict(
         assets_sha256=hashlib.sha256(config).hexdigest(),
