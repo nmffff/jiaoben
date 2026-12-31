@@ -34,7 +34,7 @@ class Worker(QThread):
         try:
             with TemporaryDirectory() as tmp:
                 path = (
-                    download(self.src, Path(tmp))
+                    download(self.src, Path(tmp), self.cancel.is_set)
                     if "://" in self.src
                     else Path(self.src)
                 )

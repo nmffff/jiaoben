@@ -8,6 +8,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 import cv2
 
 from .core import Route, observe
+from .motion import extract, register
 
 
 class Direct(HTTPRedirectHandler):
@@ -15,7 +16,7 @@ class Direct(HTTPRedirectHandler):
         return None
 
 
-def download(url: str, folder: Path) -> Path:
+def download(url: str, folder: Path, cancel=lambda: False) -> Path:
     """只处理用户确认有权使用的 HTTPS 直链，不解析平台网页。"""
     u = urlsplit(url)
     if u.scheme != "https" or not u.hostname or u.username is not None:
@@ -23,6 +24,8 @@ def download(url: str, folder: Path) -> Path:
     path = folder / "input.mp4"
     with build_opener(Direct).open(url, timeout=15) as response, path.open("xb") as out:
         while data := response.read(1024 * 1024):
+            if cancel():
+                raise InterruptedError
             if out.tell() + len(data) > 512 * 1024**2:
                 raise ValueError("视频超过 512 MiB")
             out.write(data)
@@ -74,6 +77,7 @@ def replay(
 def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dict:
     folder.mkdir(exist_ok=True, parents=True)
     prev = key = initial = None
+    features = None
     events = []
     targets = []
     trajectory = []
@@ -98,7 +102,14 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
                 (folder / file).write_bytes(cv2.imencode(".jpg", img)[1].tobytes())
             else:
                 file = None
-            events.append(dict(seconds=t, segment=segment, file=file))
+            current = extract(img)
+            motion = (
+                register(features, current)
+                if features is not None and not cut
+                else None
+            )
+            features = current
+            events.append(dict(seconds=t, segment=segment, file=file, motion=motion))
             key = gray
         prev = gray
         view = observe(img, size)
