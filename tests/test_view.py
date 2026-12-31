@@ -17,6 +17,9 @@ def test_wide(tmp_path):
     bind(inbox, tasks)
     config = inbox / "assets.json"
     data = json.loads(config.read_text())
+    config.write_text(json.dumps(dict(data, views=None)))
+    with pytest.raises(ValueError, match="视图配置"):
+        predict(inbox)
     data["maps"][0]["plane"] = [[100, 0, 1], [0, 100, -1]]
     config.write_text(json.dumps(data))
     rows, trace = predict(inbox)

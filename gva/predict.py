@@ -72,6 +72,16 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
         and spec["approved"] is True,
         "预测授权",
     )
+    if "views" in spec:
+        profiles = spec["views"]
+        require(isinstance(profiles, dict) and 1 <= len(profiles) <= 32, "视图配置")
+        for resolution in profiles:
+            require(
+                re.fullmatch("[1-9][0-9]{0,4}x[1-9][0-9]{0,4}", resolution) is not None,
+                "分辨率格式",
+            )
+            width, height = map(int, resolution.split("x"))
+            View.parse(width, height, profiles)
     raw = (root / "tasks.json").read_bytes()
     require(hashlib.sha256(raw).hexdigest() == spec["tasks_sha256"], "任务摘要")
     tasks = json.loads(raw.decode("utf8"), object_pairs_hook=_unique)

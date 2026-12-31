@@ -43,3 +43,15 @@ def test_no_space(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="磁盘"):
         run_prediction(tmp_path, None, tmp_path, 1, None)
     assert not list(tmp_path.iterdir())
+
+
+def test_worker_overflow(tmp_path, monkeypatch):
+    from gva import prediction_job
+
+    monkeypatch.setattr(prediction_job, "OUTPUT_LIMIT", 64)
+    monkeypatch.setattr(
+        prediction_job, "predict", lambda *_: ([{"field": "a" * 100}], {})
+    )
+    prediction_job._worker(tmp_path, None, tmp_path)
+    assert "预算" in (tmp_path / "error").read_text(encoding="utf8")
+    assert not (tmp_path / "predictions.json").exists()
