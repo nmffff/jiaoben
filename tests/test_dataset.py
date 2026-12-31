@@ -79,3 +79,29 @@ def test_scene():
     r = evaluate(seed=818, count=12)
     assert r["accepted"] == 12 and r["max_error_px"] == 0
     assert (r["tp"], r["fp"], r["fn"]) == (6, 0, 0)
+
+
+def test_review_and_import(tmp_path, manifest):
+    import cv2
+
+    from gva.review import import_split, review
+
+    for i, r in enumerate(manifest["sources"]):
+        p = tmp_path / f"clip{i}.avi"
+        writer = cv2.VideoWriter(str(p), cv2.VideoWriter_fourcc(*"MJPG"), 10, (160, 96))
+        img = np.random.default_rng(i).integers(0, 256, (96, 160, 3), dtype=np.uint8)
+        for _ in range(3):
+            writer.write(img)
+        writer.release()
+        r.update(media=p.name, media_sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+    assert not review(tmp_path, manifest)["needs_review"]
+    samples = list(import_split(tmp_path, manifest, "holdout"))
+    assert len(samples) == 1 and samples[0][0] == ("demo", "1")
+    labels = manifest["sources"][0]["frames"]
+    labels.append(dict(labels[0], ms=100))
+    assert review(tmp_path, manifest)["needs_review"]
+    with pytest.raises(ValueError, match="质量"):
+        list(import_split(tmp_path, manifest, "train"))
+    labels[1]["ms"] = 120
+    with pytest.raises(ValueError, match="未对齐"):
+        review(tmp_path, manifest)
