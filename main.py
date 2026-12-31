@@ -140,7 +140,10 @@ def main():
         print(folder)
         return int(any("error" in row for row in summary))
     elif args.simulate:
+        from gva.recovery import attach
+
         a = create(args.route, args.config)
+        attach(a, args.out)
         while a.state == "running":
             a.tick()
         a.save(args.out)

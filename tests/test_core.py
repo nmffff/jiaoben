@@ -130,3 +130,42 @@ def test_invalid_schedule():
     a = create()
     with pytest.raises(ValueError):
         a.port.configure(dict(a.config, frame_stride=0))
+
+
+def test_route_guard(tmp_path):
+    from gva.recovery import attach
+
+    a = create()
+    journal = attach(a, tmp_path)
+    a.tick()
+    a.port.events = {"1": "lost"}
+    a.tick()
+    a.tick()
+    assert a.actions[-1]["kind"] == "wait" and "复核" in a.actions[-1]["reason"]
+    a.config["interval_ms"] = 1
+    a.tick()
+    assert a.actions[-1]["time_ms"] > a.actions[-2]["time_ms"]
+    assert (journal / "events.jsonl").is_file()
+    assert run(a) == ["collected"] * 3
+
+
+def test_guard_cancels_unknown(tmp_path):
+    from gva.recovery import attach
+
+    a = create()
+    attach(a, tmp_path)
+    a.guard = lambda *_: "unexpected"
+    a.tick()
+    assert a.state == "safety_stop" and not a.port.queued
+    assert a.actions[-1]["kind"] == "wait"
+
+
+def test_route_change_stops(tmp_path):
+    from gva.recovery import attach
+
+    a = create()
+    out = attach(a, tmp_path)
+    a.port.walls.add((1, 1))
+    a.tick()
+    assert a.state == "safety_stop"
+    assert "map_changed" in (out / "events.jsonl").read_text()

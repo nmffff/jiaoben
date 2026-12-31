@@ -85,3 +85,29 @@ class Recovery:
             self.stopped = True
             raise
         return action, current
+
+
+class GridGate:
+    """网格观察器的色差阈值，不使用合成地图的概率校准。"""
+
+    def accepts(self, score: float) -> bool:
+        return 0.75 <= score <= 1
+
+
+def attach(agent, folder: Path) -> Path:
+    from tempfile import mkdtemp
+
+    folder.mkdir(parents=True, exist_ok=True)
+    run = Path(mkdtemp(prefix="recovery-", dir=folder))
+    guard = Recovery(Tracker(GridGate()), run / "journal", save_frames=True)
+
+    def observe(ms, view, frame):
+        pose = None
+        state = "lost"
+        if view is not None:
+            state = "active" if view.walls == agent.route.walls else "map_changed"
+            pose = Pose(("grid", "0"), view.pos, 0, 1, view.confidence)
+        return guard.observe(ms, pose, state, frame)[0]
+
+    agent.guard = observe
+    return guard.folder

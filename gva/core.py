@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from heapq import heappop, heappush
 from pathlib import Path
 from random import Random
-from typing import Protocol
+from typing import Callable, Protocol
 
 import cv2
 import numpy as np
@@ -281,6 +281,7 @@ class Agent:
     last: Point | None = None
     pending: bool = False
     image: np.ndarray | None = None
+    guard: Callable | None = None
 
     def stop(self, reason: str = "stopped"):
         self.port.cancel()
@@ -292,11 +293,32 @@ class Agent:
         if len(self.actions) >= self.config["max_steps"]:
             self.stop("timeout")
             return
+        # 调整回放间隔不能让已经发生的动作倒退。
+        now = (
+            self.actions[-1]["time_ms"] + self.actions[-1]["duration_ms"]
+            if self.actions
+            else 0
+        )
         wait = self.port.advance()
         v = None
         if not wait:
             self.image = self.port.frame()
             v = observe(self.image, self.route.size)
+            if self.guard:
+                try:
+                    status = self.guard(now, v, self.image)
+                except Exception:
+                    self.stop("audit_failed")
+                    raise
+                if status != "located":
+                    self.port.cancel()
+                    if status == "confirm":
+                        wait = "等待重定位复核"
+                    elif status != "relocalize":
+                        self.stop("safety_stop")
+                        wait = "安全停止，检查恢复日志"
+                    elif v is not None:
+                        wait = "等待重定位"
         goal = self.route.targets[len(self.results)]
         kind, point, reason = "wait", goal, "定位失败"
         outcome = None
@@ -335,7 +357,7 @@ class Agent:
         ms = self.config["interval_ms"]
         self.actions.append(
             dict(
-                time_ms=len(self.actions) * ms,
+                time_ms=now,
                 duration_ms=ms,
                 event=self.port.event,
                 kind=kind,

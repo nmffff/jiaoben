@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from math import atan2, degrees, hypot
-from typing import Callable
+from typing import Callable, Protocol
 
 import cv2
 import numpy as np
@@ -156,9 +156,13 @@ class Calibration:
         return self.counts[i] >= 5 and self.probability(score) >= 0.8
 
 
+class Gate(Protocol):
+    def accepts(self, score: float) -> bool: ...
+
+
 @dataclass
 class Tracker:
-    calibration: Calibration
+    calibration: Gate
     last: Pose | None = None
     lost: int = 0
     pending: Pose | None = None

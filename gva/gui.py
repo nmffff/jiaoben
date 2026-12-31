@@ -22,6 +22,7 @@ from .core import ROOT, create
 from .display import Preview, follow_screen
 from .jobs import analyze_job
 from .player import Decoder, Player
+from .recovery import attach
 from .video import sample
 
 
@@ -184,9 +185,13 @@ class Window(QWidget):
         try:
             self.agent = create(Path(self.route.text()), self.config)
             self.folder = self.output()
+            journal = attach(self.agent, self.folder)
+            self.log.appendPlainText(f"恢复日志 {journal}")
             self.progress.setRange(0, len(self.agent.route.targets))
             self.resume()
         except Exception as e:
+            if self.agent and self.agent.state == "running":
+                self.agent.stop("startup_failed")
             self.log.appendPlainText(str(e))
 
     def pause(self):
