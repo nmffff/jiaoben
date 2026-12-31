@@ -182,3 +182,28 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
     )
     (folder / "analysis.json").write_text(json.dumps(report, indent=2), encoding="utf8")
     return report
+
+
+def sample(folder: Path) -> Path:
+    """仅录制内置合成路线，不读桌面或外部窗口。"""
+    from .core import create
+
+    agent = create()
+    folder.mkdir(parents=True, exist_ok=False)
+    path = folder / "demo.avi"
+    w, h = agent.route.size
+    writer = cv2.VideoWriter(
+        str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (w * 40, h * 40)
+    )
+    try:
+        if not writer.isOpened():
+            raise OSError("无法创建 MJPEG 示例")
+        while agent.state == "running":
+            agent.tick()
+            writer.write(agent.image)
+            writer.write(agent.image)
+    finally:
+        writer.release()
+    if sum(1 for _ in replay(path)) != 2 * len(agent.actions):
+        raise ValueError("示例视频帧数异常")
+    return path

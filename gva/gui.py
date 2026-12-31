@@ -18,13 +18,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .core import create
+from .core import ROOT, create
 from .player import Player
-from .video import analyze, download
+from .video import analyze, download, sample
 
 
 class Worker(QThread):
     done = Signal(str)
+    exported = Signal(str)
 
     def __init__(self, src, folder, size):
         super().__init__()
@@ -40,6 +41,8 @@ class Worker(QThread):
                     else Path(self.src)
                 )
                 r = analyze(path, self.folder, self.size, self.cancel.is_set)
+                if r["exported"]:
+                    self.exported.emit(str(self.folder / "route.json"))
                 self.done.emit(
                     f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
                 )
@@ -106,6 +109,11 @@ class Window(QWidget):
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(300)
         self.log.setMaximumHeight(135)
+        button("生成示例视频", self.example, 7, 0)
+        self.use_result = button("载入分析路线", self.load_result, 7, 1)
+        self.use_result.setEnabled(False)
+        self.source.textChanged.connect(lambda: self.use_result.setEnabled(False))
+        put(QLabel("仅合成路线可载入 · 不控制游戏"), 7, 2, 2)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.step)
         self.shortcut = QShortcut("Esc", self)
@@ -115,6 +123,27 @@ class Window(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "选择文件", "", pattern)
         if path:
             field.setText(path)
+
+    def example(self):
+        try:
+            path = sample(self.output() / "sample")
+            self.source.setText(str(path))
+            self.route.setText(str(ROOT / "routes/demo.json"))
+            self.log.appendPlainText("示例已生成，可点本地回放或分析视频。")
+        except Exception as exc:
+            self.log.appendPlainText(str(exc))
+
+    def load_result(self):
+        self.route.setText(self.result_path)
+        self.log.appendPlainText("已载入分析路线，下次开始任务生效。")
+
+    def ready(self, path: str):
+        if (
+            self.sender() is self.worker
+            and self.source.text().strip() == self.worker.src
+        ):
+            self.result_path = path
+            self.use_result.setEnabled(True)
 
     def play_video(self):
         path = Path(self.source.text().strip())
@@ -132,6 +161,8 @@ class Window(QWidget):
         try:
             size = create(Path(self.route.text()), self.config).route.size
             self.worker = Worker(self.source.text().strip(), self.output(), size)
+            self.use_result.setEnabled(False)
+            self.worker.exported.connect(self.ready)
             self.worker.done.connect(self.log.appendPlainText)
             self.worker.start()
             self.log.appendPlainText("正在分析视频…")
@@ -216,7 +247,6 @@ def launch(route, config, output):
 
 def smoke(folder: Path) -> int:
     """使用包内资源验证 Qt 事件循环，只截取本程序的合成预览。"""
-    from .core import ROOT
 
     app = QApplication([])
     window = Window(
@@ -224,6 +254,11 @@ def smoke(folder: Path) -> int:
     )
     window.speed.setValue(10)
     window.show()
+    # 用独立临时目录验证打包后的 MJPEG 编解码与路线提取，不保留视频。
+    with TemporaryDirectory() as tmp:
+        path = sample(Path(tmp) / "sample")
+        if not analyze(path, Path(tmp) / "analysis")["exported"]:
+            return 3
     window.start()
 
     def check():

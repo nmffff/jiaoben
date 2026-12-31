@@ -69,3 +69,26 @@ def test_player(tmp_path):
     finally:
         QTest.keyClick(player, Qt.Key_Escape)
         until(lambda: not player.isVisible() and not player.worker.isRunning())
+
+
+def test_example(tmp_path):
+    from pathlib import Path
+
+    from gva.core import Route
+
+    app = QApplication.instance() or QApplication([])
+    w = Window(
+        ROOT / "routes/demo.json", ROOT / "config/default.json", lambda: tmp_path
+    )
+    w.example()
+    assert Path(w.source.text()).is_file()
+    w.analysis()
+    assert w.worker.wait(30000)
+    app.processEvents()
+    assert w.use_result.isEnabled()
+    w.use_result.click()
+    assert Path(w.route.text()) == tmp_path / "route.json"
+    assert Route.load(Path(w.route.text())) == Route.load(ROOT / "routes/demo.json")
+    w.source.clear()
+    assert not w.use_result.isEnabled()
+    w.close()
