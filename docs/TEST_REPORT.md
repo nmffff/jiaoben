@@ -134,3 +134,6 @@ b6b3d1b 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 共 114 项通过�
 
 ## 0.7.1 独立留出评分
 5efc1db 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 通过 115 项，25.05 秒，ruff check 通过。python -m pytest -q tests/test_dataset.py 通过 15 项。test_independent_score 生成两个独立 MJPEG 来源，经 main --score 导入。4 帧留出外部预测乱序提交，定位正确、拒识、错层、超差各一，目标 TP/FP/FN 为 1/3/3。空预测、缺帧、重复预测、训练来源混入、重复目标、同帧冲突和缺失位置均返回 2，无部分分数。只验证评分流程，未采用授权实录或游戏输入。命令及格式见 USER_GUIDE.md。
+
+## 0.7.2 留出索引
+b73580d 本地 ruff check、数据集 15 项、全量 python -m pytest -q 115 项通过（25.04 秒）。test_independent_score 经 --blind-tasks 导出原创 MJPEG 留出源四条任务，逐项严格比较三个字段，排除训练源、标注及路径。回填预设预测并乱序提交 --score 得到预期计数。冲突标注返回 2 且无 tasks.json。未检验真实游戏录屏或外部模型训练历史。

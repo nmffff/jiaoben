@@ -67,3 +67,8 @@ python main.py --score datasets/manifest.json predictions.json --out runs
 ```
 
 两种入口任选一个。退出码 0 表示评分完成，2 表示数据或读取失败。score-*/report.json 包含两个输入文件摘要、逐来源及总计。定位按地图楼层完全相同且欧氏距离 ≤0.02 计 located，另计 rejected、wrong_area 和 wrong_position。画面目标独立按同一距离做最大一对一匹配，统计 tp、fp、fn。报告含来源标识，请保留本地。命令不运行模型，无法证明外部预测者从未查看答案，也不能证明材料授权。
+
+## 分开审核端与预测端
+在有权读取标注的审核端执行 `python main.py --blind-tasks datasets/manifest.json --out runs`。Windows 目录包可将 python main.py 换成 GameVisionAgent.exe。返回 0 后，blind-*/tasks.json 是按来源、摘要、时间排序的留出数组，每项只有 source_id、media_sha256、ms。审核失败返回 2，不产生可用任务。
+
+事先使用不含地图、楼层或个人信息的中性 source_id。仅向有权限的独立预测环境提供 tasks.json 和已许可的无标注媒体。按 SHA-256 匹配媒体，按毫秒定位对应帧。不要开放原清单、文件名提示、审核报告或答案目录。预测端给每条任务添加 pose 和 chests，按上一节约定冻结数组，再由审核端执行 --score。导出不会复制媒体或创建系统访问隔离，无法证明外部模型历史上从未接触真值。
