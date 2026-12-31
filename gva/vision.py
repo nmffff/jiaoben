@@ -34,9 +34,7 @@ class Atlas:
         if desc is None:
             return None
         primary = self._match(view, points, desc, self.maps)
-        if primary and primary.score >= 0.8:
-            return primary
-        # 只有首轮证据不足才构建平滑参考。两个参考对楼层或位置意见不一时拒识。
+        # 高分也要检查第二参考，避免相似楼层和跨参考冲突。
         if self.soft is None:
             self.soft = {
                 key: (
@@ -48,11 +46,16 @@ class Atlas:
                 for key, image in self.references.items()
             }
         second = self._match(view, points, desc, self.soft)
+        if primary is False or second is False:
+            return None
         if (
             primary
             and second
             and (
                 primary.area != second.area
+                or abs((primary.angle - second.angle + 180) % 360 - 180) > 6
+                or max(primary.scale, second.scale)
+                > 1.1 * min(primary.scale, second.scale)
                 or np.linalg.norm(np.subtract(primary.center, second.center)) > 4
             )
         ):
@@ -63,7 +66,7 @@ class Atlas:
             else primary
         )
 
-    def _match(self, view, points, desc, maps) -> Pose | None:
+    def _match(self, view, points, desc, maps) -> Pose | None | bool:
         h, w = view.shape[:2]
         poses = []
         for area, (shape, (features, reference)) in maps.items():
@@ -87,7 +90,7 @@ class Atlas:
             scale = hypot(*matrix[0, :2])
             if not (0.45 <= scale <= 2.2 and 0 <= x < shape[1] and 0 <= y < shape[0]):
                 continue
-            score = float(mask.mean() * min(1, mask.sum() / 35))
+            score = float(mask.mean() * mask.sum() / (mask.sum() + 20))
             poses.append(
                 Pose(
                     area,
@@ -98,8 +101,10 @@ class Atlas:
                 )
             )
         poses.sort(key=lambda p: p.score, reverse=True)
-        if not poses or (len(poses) > 1 and poses[0].score - poses[1].score < 0.15):
+        if not poses:
             return None
+        if len(poses) > 1 and poses[0].score - poses[1].score < 0.15:
+            return False
         return poses[0]
 
 
@@ -191,17 +196,76 @@ class Detection:
     score: float
 
 
+def _visible(patch: np.ndarray, reference: np.ndarray) -> float:
+    """只允许一个连续半面被遮挡。可见面必须同时包含多处对比变化。"""
+    h, w = patch.shape
+    best = 0.0
+    for a, b in ((patch, reference), (patch.T, reference.T)):
+        for cut in (a.shape[1] // 2, round(a.shape[1] * 0.75)):
+            for step in (1, -1):
+                region = a[:, ::step]
+                model = b[:, ::step]
+                if model[:, :cut].size < 110:
+                    continue
+                v = float(
+                    cv2.matchTemplate(
+                        region[:, :cut], model[:, :cut], cv2.TM_CCOEFF_NORMED
+                    )[0, 0]
+                )
+                if v < 0.89 or v <= best or model[:, :cut].std() < 12:
+                    continue
+                other = float(
+                    cv2.matchTemplate(
+                        region[:, cut:], model[:, cut:], cv2.TM_CCOEFF_NORMED
+                    )[0, 0]
+                )
+                if other < 0.30:
+                    best = v
+    return best
+
+
 def detect(
-    image: np.ndarray, icon: np.ndarray, threshold: float = 0.72
+    image: np.ndarray, icon: np.ndarray, threshold: float = 0.84
 ) -> list[Detection]:
-    """多尺度相关匹配，以中心距离合并相邻响应。"""
+    """全图相关与可见半面复核，弱候选不得仅凭整体分数通过。"""
+    if min(icon.shape) < 8 or icon.std() < 5:
+        return []
     hits = []
-    for scale in (0.75, 0.8, 0.9, 1.0, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5):
+    partial = []
+    seen = set()
+    for scale in (
+        0.42,
+        0.45,
+        0.48,
+        0.51,
+        0.54,
+        0.57,
+        0.60,
+        0.65,
+        0.7,
+        0.75,
+        0.8,
+        0.85,
+        0.9,
+        0.95,
+        1.0,
+        1.05,
+        1.1,
+        1.15,
+        1.2,
+        1.25,
+        1.3,
+        1.35,
+        1.4,
+        1.45,
+        1.5,
+    ):
         template = cv2.resize(icon, None, fx=scale, fy=scale)
         h, w = template.shape
-        if h > image.shape[0] or w > image.shape[1] or template.std() < 5:
+        if (h, w) in seen or h > image.shape[0] or w > image.shape[1]:
             continue
-        for angle in (-15, -7.5, 0, 7.5, 15):
+        seen.add((h, w))
+        for angle in range(-54, 55, 6):
             rotated = cv2.warpAffine(
                 template,
                 cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1),
@@ -211,22 +275,59 @@ def detect(
             corr = cv2.matchTemplate(image, rotated, cv2.TM_CCOEFF_NORMED)
             for _ in range(20):
                 _, peak, _, (x, y) = cv2.minMaxLoc(corr)
-                if peak < threshold:
+                if peak < 0.49:
                     break
-                hits.append(Detection((x + w // 2, y + h // 2), (w, h), peak))
                 corr[
                     max(0, y - h // 2) : y + h // 2 + 1,
                     max(0, x - w // 2) : x + w // 2 + 1,
                 ] = -1
+                center = (x + w // 2, y + h // 2)
+                if peak >= threshold:
+                    hits.append(Detection(center, (w, h), peak))
+                elif min(h, w) >= 15 and abs(angle) <= 24:
+                    partial.append((peak, x, y, rotated))
+    # 先处理强命中。只在尚无可靠解释的位置复核可见区域。
+    for peak, x, y, rotated in sorted(partial, key=lambda p: -p[0])[:256]:
+        h, w = rotated.shape
+        center = (x + w // 2, y + h // 2)
+        if any(
+            hypot(center[0] - k.center[0], center[1] - k.center[1]) < 0.5 * min(k.size)
+            for k in hits
+        ):
+            continue
+        visible = _visible(image[y : y + h, x : x + w], rotated)
+        score = 0.9 * visible + 0.1 * peak
+        if visible >= 0.89 and score >= threshold:
+            hits.append(Detection(center, (w, h), score))
     kept = []
     for item in sorted(hits, key=lambda a: -a.score):
         if all(
             hypot(item.center[0] - k.center[0], item.center[1] - k.center[1])
-            > min(*item.size, *k.size) * 0.65
+            > max(min(item.size), min(k.size)) * 0.62
             for k in kept
         ):
             kept.append(item)
     return kept
+
+
+def classify_icons(
+    image: np.ndarray, templates: dict[str, np.ndarray]
+) -> list[tuple[str, Detection]]:
+    """若两个类别在同一位置给出接近的响应，则拒绝该目标。"""
+    hits = [
+        (name, hit) for name, icon in templates.items() for hit in detect(image, icon)
+    ]
+    return [
+        (name, hit)
+        for name, hit in hits
+        if not any(
+            other != name
+            and np.linalg.norm(np.subtract(hit.center, k.center))
+            < 0.5 * min(*hit.size, *k.size)
+            and k.score >= hit.score - 0.06
+            for other, k in hits
+        )
+    ]
 
 
 def prompts(

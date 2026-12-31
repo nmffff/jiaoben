@@ -94,8 +94,38 @@ def scenes(seed: int, count: int):
         )
 
 
+def partial_views(seed: int, count: int):
+    """已知面积、中心真值的稀疏局部纹理。按种子与留出集隔离。"""
+    rng = np.random.default_rng(seed)
+    reference = texture(rng)
+    area = (str(seed), "partial")
+    atlas = Atlas({area: reference})
+    for i in range(count):
+        x, y = int(rng.integers(10, 300)), int(rng.integers(10, 220))
+        img = reference[y : y + 112, x : x + 144].copy()
+        visible = (4, 6, 9, 12, 18, 24)[i % 6]
+        # 保留四个分散角落，避免退化成一个紧密特征簇。
+        mask = np.zeros(img.shape, np.uint8)
+        for yy in (24, 88):
+            for xx in (30, 114):
+                mask[yy - visible : yy + visible, xx - visible : xx + visible] = 1
+        img[mask == 0] = 127
+        yield atlas, img, area, (x + 72, y + 56)
+
+
+def similar_floors(seed: int, count: int):
+    rng = np.random.default_rng(seed)
+    a = texture(rng)
+    b = a.copy()
+    b[:, :100] = texture(rng)[:, :100]
+    atlas = Atlas({("same", "1"): a, ("same", "2"): b})
+    for _ in range(count):
+        x, y = int(rng.integers(130, 300)), int(rng.integers(0, 200))
+        yield atlas, a[y : y + 128, x : x + 160]
+
+
 def evaluate(
-    calibration_seed: int = 736, holdout_seed: int = 8421, count: int = 96
+    calibration_seed: int = 40061, holdout_seed: int = 83192, count: int = 96
 ) -> dict:
     if calibration_seed == holdout_seed:
         raise ValueError("校准和留出来源必须分离")
@@ -108,7 +138,21 @@ def evaluate(
                 bool(p and p.area == area and dist(p.center, center) <= 4),
             )
         )
+    extra = count
+    for atlas, crop, area, center in partial_views(calibration_seed, extra):
+        p = atlas.search(crop)
+        rows.append(
+            (
+                p.score if p else 0,
+                bool(p and p.area == area and dist(p.center, center) <= 4),
+            )
+        )
     cal = Calibration.fit(rows)
+    similar = list(similar_floors(holdout_seed, count // 8))
+    similar_accepts = sum(
+        1 for a, c in similar if (p := a.search(c)) and cal.accepts(p.score)
+    )
+
     cases = {}
     by_kind = {}
     errors = []
@@ -190,6 +234,8 @@ def evaluate(
         )
     return dict(
         calibration_seed=calibration_seed,
+        partial_samples=extra,
+        similar_floors=dict(n=len(similar), accepted=similar_accepts),
         holdout_seed=holdout_seed,
         calibration=asdict(cal),
         cases=cases,
