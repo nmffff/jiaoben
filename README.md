@@ -1,6 +1,6 @@
 # GameVisionAgent
 
-面向《崩坏：星穹铁道》研究的离线视觉实验室。0.1 原型可以在合成地图里自动找路、收集并核验反馈。**不能操作真实游戏，不能从真实攻略自动生成可执行路线。**
+面向《崩坏：星穹铁道》研究的离线视觉实验室。0.2 原型可以在合成地图里自动找路、收集并核验反馈。**不能操作真实游戏，不能从真实攻略自动生成可执行路线。**
 
 Windows 用户可在成功的 Offline 工作流下载 GameVisionAgent-Windows-x64，完整解压，双击 GameVisionAgent.exe，点“开始任务”。若尚无成功构建，请参考[安装](docs/INSTALLATION.md)。
 
@@ -14,3 +14,5 @@ python main.py
 ```
 
 [使用教程](docs/USER_GUIDE.md) · [架构](docs/ARCHITECTURE.md) · [调研](docs/RESEARCH.md) · [素材](docs/DATA_SOURCES.md) · [测试](docs/TEST_REPORT.md) · [实机门槛](docs/REAL_TEST.md) · [进度](PROGRESS.md)
+
+无需素材体验完整合成流程。点「生成示例视频」→「本地回放」→ Esc →「分析视频」→「载入分析路线」→「开始任务」。可查看 [第三方依赖说明](docs/THIRD_PARTY.md)。

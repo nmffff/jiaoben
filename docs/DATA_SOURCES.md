@@ -7,3 +7,5 @@
 - [Hugging Face](https://huggingface.co/api/datasets?search=starrail) 检测数据候选。
 
 实际样本为本仓库原创 routes/demo.json 与模拟器按需生成的网格帧，版本 synthetic-v1，供离线回归，真值可控，无真实纹理。用户文件仅在本地处理。后续逐条登记 URL、名称、版本、授权凭据、UTC 获取时间、用途和质量，按原视频分组划分训练和留出集，禁止相邻帧跨集。
+
+0.2 再次访问 HoYoverse 条款与 Hugging Face 目录仍返回代理 403，无新增授权素材。新增样本来自本地 FFmpeg testsrc2 时间戳实验和程序自身网格渲染，无玩家数据或第三方游戏画面，均不入库。
