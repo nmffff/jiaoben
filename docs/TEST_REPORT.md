@@ -150,3 +150,4 @@ b73580d 本地 ruff check、数据集 15 项、全量 python -m pytest -q 115 �
 - 复用 0.6 原创短片循环封装的 600 秒 3840×2160、5 fps、561732913 字节文件，在 0.5 Linux 隔离编解码环境运行 python -m scripts.bench_file。完整分析 3000 帧、208.754 秒，进程峰值 RSS 222584 KiB，输出 259152129 字节。601 事件中 101 个未写图，达到 500 张上限。完整性 consistent，无缺失、重复或倒序时间戳。计时不含额外跳转和对照解码。
 - Windows 窗口采集中途移动由替身测试验证。lost、unfocused、geometry_changed、frozen 和未知状态均在模拟动作到期前清空队列。未采集真实游戏或桌面，未验证物理多 DPI 或真实输入。
 - 558 秒跳转回退顺序读取，最终与独立顺序解码帧的时间和像素完全一致。python -m scripts.challenge_icons 固定四个正例组各 24/24，零误报。附加留出种子 28713495 的 168 个目标命中 165 个，半遮挡漏两个、重叠漏一个，无误报（EXTRA_08.json）。不同种子不合并报告。
+- 4471480 托管实测发现 Windows avutil 依赖 libwinpthread-1.dll，按导入表补齐后审计通过。fed4386 增加单帧探针时安装命令末尾冒号导致 YAML 无效，已为整行命令加引号并用 PyYAML 复核。
