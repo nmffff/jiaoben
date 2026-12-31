@@ -119,3 +119,68 @@ def test_small_desktop(tmp_path):
             assert w.rect().contains(w.use_result.geometry())
     finally:
         w.close()
+
+
+def test_cross_screen_geometry():
+    from PySide6.QtCore import QRect
+
+    from gva.display import fit
+
+    class Desktop:
+        def __init__(self):
+            self.rect = QRect(1600, 800, 1000, 780)
+
+        def windowHandle(self):
+            return self
+
+        def screen(self):
+            return self
+
+        def availableGeometry(self):
+            return self.available
+
+        def size(self):
+            return self.rect.size()
+
+        def resize(self, size):
+            self.rect.setSize(size)
+
+        def frameGeometry(self):
+            return self.rect
+
+        def move(self, x, y):
+            self.rect.moveTo(x, y)
+
+    d = Desktop()
+    for d.available in [
+        QRect(-1280, -120, 1280, 720),
+        QRect(0, 0, 960, 600),
+        QRect(960, 0, 1920, 1080),
+    ]:
+        fit(d)
+        assert d.available.contains(d.rect)
+
+
+def test_native_scaled(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    for scale in ("1.25", "1.75"):
+        out = tmp_path / f"测试 窗口 {scale}"
+        env = dict(
+            os.environ,
+            QT_SCALE_FACTOR=scale,
+            QT_QPA_PLATFORM="windows" if sys.platform == "win32" else "offscreen",
+        )
+        subprocess.run(
+            [sys.executable, str(ROOT / "main.py"), "--gui-smoke", "--out", str(out)],
+            env=env,
+            check=True,
+            timeout=90,
+        )
+        assert (out / "preview.png").stat().st_size > 0
+        assert (
+            json.loads((out / "report.json").read_text(encoding="utf8"))["state"]
+            == "finished"
+        )

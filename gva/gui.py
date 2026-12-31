@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from .core import ROOT, create
 from .display import Preview, follow_screen
 from .jobs import analyze_job
-from .player import Player
+from .player import Decoder, Player
 from .video import sample
 
 
@@ -264,6 +264,17 @@ def smoke(folder: Path) -> int:
     # 用独立临时目录验证打包后的 MJPEG 编解码与路线提取，不保留视频。
     with TemporaryDirectory() as tmp:
         path = sample(Path(tmp) / "中文 示例")
+        decoder = Decoder(path, 0.5)
+        decoder.start()
+        try:
+            first = decoder.frames.get(timeout=20)
+            if not isinstance(first, tuple) or first[0] != 0.5:
+                return 4
+        finally:
+            decoder.cancel.set()
+            if not decoder.wait(5000):
+                decoder.wait()
+                raise TimeoutError("播放器停止超时")
         if not analyze_job(str(path), Path(tmp) / "analysis", (10, 6), Event())[
             "exported"
         ]:
