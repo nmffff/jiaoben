@@ -110,6 +110,7 @@ def evaluate(
         )
     cal = Calibration.fit(rows)
     cases = {}
+    by_kind = {}
     errors = []
     angles = []
     scales = []
@@ -128,7 +129,24 @@ def evaluate(
         correct = bool(p and p.area == area and dist(p.center, center) <= 4)
         losses.append((prob - int(correct)) ** 2)
         raw_losses.append((score - int(correct)) ** 2)
-        if p and cal.accepts(score):
+        observations = by_kind.setdefault(kind, [])
+        accepted = bool(p and cal.accepts(score))
+        observations.append(
+            (
+                accepted,
+                correct,
+                prob,
+                score,
+                (
+                    dist(p.center, center),
+                    abs((p.angle - angle + 180) % 360 - 180),
+                    abs(p.scale - scale),
+                )
+                if accepted and area == p.area
+                else None,
+            )
+        )
+        if accepted:
             if correct:
                 m["correct"] += 1
                 errors.append(dist(p.center, center))
@@ -147,14 +165,35 @@ def evaluate(
             else:
                 m["fp"] += 1
         m["fn"] += len(remaining)
+    total = {k: sum(m[k] for m in cases.values()) for k in next(iter(cases.values()))}
+    for kind, m in [*cases.items(), ("all", total)]:
+        entries = (
+            by_kind[kind]
+            if kind != "all"
+            else [row for group in by_kind.values() for row in group]
+        )
+        accepted = m["correct"] + m["wrong"]
+        geometry = [row[-1] for row in entries if row[-1] is not None]
+        m.update(
+            coverage=accepted / m["n"],
+            selective_risk=m["wrong"] / accepted if accepted else None,
+            calibrated_brier=float(
+                np.mean([(p - ok) ** 2 for _, ok, p, _, _ in entries])
+            ),
+            raw_brier=float(
+                np.mean([(score - ok) ** 2 for _, ok, _, score, _ in entries])
+            ),
+            p95_px_deg_scale=np.percentile(geometry, 95, axis=0).tolist()
+            if geometry
+            else None,
+            miss_rate=m["fn"] / (m["fn"] + m["tp"]) if m["fn"] + m["tp"] else None,
+        )
     return dict(
         calibration_seed=calibration_seed,
         holdout_seed=holdout_seed,
         calibration=asdict(cal),
         cases=cases,
-        total={
-            k: sum(m[k] for m in cases.values()) for k in next(iter(cases.values()))
-        },
+        total=total,
         raw_brier=float(np.mean(raw_losses)),
         brier=float(np.mean(losses)),
         p95_px=float(np.percentile(errors, 95)) if errors else None,
