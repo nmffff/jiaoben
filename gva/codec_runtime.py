@@ -23,7 +23,15 @@ def verify(package: Path) -> dict:
     for entry in manifest["binaries"]:
         rel = Path(entry["file"])
         if rel.suffix.lower() != ".dll" or not rel.name.lower().startswith(
-            ("avcodec-", "avformat-", "avutil-", "swscale-")
+            (
+                "avcodec-",
+                "avformat-",
+                "avutil-",
+                "swscale-",
+                "swresample-",
+                "avfilter-",
+                "avdevice-",
+            )
         ):
             continue
         module = handle(rel.name)

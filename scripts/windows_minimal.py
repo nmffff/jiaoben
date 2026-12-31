@@ -79,7 +79,15 @@ def audit(root: Path) -> dict:
             imports=imports, sha256=hashlib.sha256(dll.read_bytes()).hexdigest()
         )
     with os.add_dll_directory(str(root)):
-        for name in ("avutil", "avcodec", "avformat"):
+        for name in (
+            "avutil",
+            "avcodec",
+            "avformat",
+            "swscale",
+            "swresample",
+            "avfilter",
+            "avdevice",
+        ):
             (path,) = root.glob(name + "-*.dll")
             lib = ctypes.CDLL(str(path))
             dlls[name] = lib
