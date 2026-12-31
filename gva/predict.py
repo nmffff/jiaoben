@@ -1,0 +1,164 @@
+"""独立离线预测。只读取白名单任务和经摘要核验的本地资产。"""
+
+import hashlib
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .dataset import require
+from .decoder import Diagnostics
+from .review import annotated, regions
+from .scoring import _unique
+from .vision import Atlas, classify_icons
+
+
+def _digest(value: object) -> str:
+    require(
+        isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None,
+        "摘要",
+    )
+    return value
+
+
+def _verify(path: Path, digest: str) -> None:
+    with path.open("rb") as f:
+        require(hashlib.file_digest(f, "sha256").hexdigest() == digest, "资产摘要")
+
+
+def _image(root: Path, digest: str, limit: int) -> np.ndarray:
+    path = root / (digest + ".png")
+    require(path.stat().st_size <= limit * 4, "参考文件大小")
+    data = path.read_bytes()
+    require(
+        hashlib.sha256(data).hexdigest() == digest
+        and data.startswith(b"\x89PNG\r\n\x1a\n"),
+        "参考图摘要或格式",
+    )
+    w, h = (int.from_bytes(data[i : i + 4], "big") for i in (16, 20))
+    require(min(w, h) >= 8 and w * h <= limit, "参考图尺寸")
+    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+    require(img is not None and img.std() >= 5, "参考图无效")
+    return img
+
+
+def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
+    root = root.resolve(strict=True)
+    entries = list(root.iterdir())
+    require(
+        all(
+            p.is_file() and not p.is_symlink() and p.resolve().parent == root
+            for p in entries
+        ),
+        "预测目录只允许普通文件",
+    )
+    config = (root / "assets.json").read_bytes()
+    spec = json.loads(config.decode("utf8"), object_pairs_hook=_unique)
+    require(
+        isinstance(spec, dict)
+        and set(spec) == {"approved", "tasks_sha256", "maps", "templates"}
+        and spec["approved"] is True,
+        "预测授权",
+    )
+    raw = (root / "tasks.json").read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == spec["tasks_sha256"], "任务摘要")
+    tasks = json.loads(raw.decode("utf8"), object_pairs_hook=_unique)
+    require(isinstance(tasks, list) and bool(tasks), "任务为空")
+    grouped = defaultdict(list)
+    seen = set()
+    sources = {}
+    files = {"assets.json", "tasks.json"}
+    for row in tasks:
+        require(
+            isinstance(row, dict) and set(row) == {"source_id", "media_sha256", "ms"},
+            "任务字段",
+        )
+        digest = _digest(row["media_sha256"])
+        source, ms = row["source_id"], row["ms"]
+        require(
+            isinstance(source, str)
+            and source.strip() == source
+            and bool(source)
+            and type(ms) is int
+            and ms >= 0,
+            "任务键",
+        )
+        require(
+            sources.setdefault(digest, source) == source and (digest, ms) not in seen,
+            "重复或冲突任务",
+        )
+        seen.add((digest, ms))
+        grouped[digest].append(row)
+        files.add(digest + ".video")
+    refs, templates = spec["maps"], spec["templates"]
+    require(
+        isinstance(refs, list)
+        and 1 <= len(refs) <= 8
+        and isinstance(templates, list)
+        and 1 <= len(templates) <= 4,
+        "参考数量",
+    )
+    maps = {}
+    for item in refs:
+        require(
+            isinstance(item, dict) and set(item) == {"map", "floor", "sha256"},
+            "地图字段",
+        )
+        key = item["map"], item["floor"]
+        require(
+            all(isinstance(x, str) and x.strip() for x in key) and key not in maps,
+            "地图冲突",
+        )
+        maps[key] = _digest(item["sha256"])
+    images = set(maps.values()) | {_digest(x) for x in templates}
+    require(len(images) == len(maps) + len(templates), "重复参考")
+    files.update(d + ".png" for d in images)
+    require(files == {p.name for p in entries}, "目录含额外文件或缺件")
+    if model is not None:
+        require((model / "chi_sim.traineddata").is_file(), "OCR 模型")
+    atlas = Atlas({area: _image(root, d, 4096 * 2160) for area, d in maps.items()})
+    icons = {d: _image(root, d, 4096) for d in templates}
+    rows, trace = [], []
+    for digest, requests in grouped.items():
+        path = root / (digest + ".video")
+        _verify(path, digest)
+        for task, _, frame in annotated(path, requests, Diagnostics()):
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            h, w = gray.shape
+            require(w * h <= 640 * 480, "仅支持小视图，禁止自动裁切或缩放坐标")
+            match = atlas.search(gray)
+            pose = None
+            if match and match.score >= 0.55:
+                mh, mw = atlas.references[match.area].shape
+                x, y = match.center
+                pose = dict(
+                    map=match.area[0], floor=match.area[1], position=[x / mw, y / mh]
+                )
+            hits = classify_icons(gray, icons)
+            chests = [[hit.center[0] / w, hit.center[1] / h] for _, hit in hits]
+            require(len(chests) <= 256, "目标超限")
+            rows.append(dict(task, pose=pose, chests=chests))
+            trace.append(
+                dict(
+                    task,
+                    pose_score=match.score if match else None,
+                    status="accepted"
+                    if pose
+                    else "low_score"
+                    if match
+                    else "unresolved",
+                    icon_scores=[hit.score for _, hit in hits],
+                    ocr=regions(gray, model) if model else [],
+                )
+            )
+        _verify(path, digest)
+    return rows, dict(
+        assets_sha256=hashlib.sha256(config).hexdigest(),
+        tasks_sha256=spec["tasks_sha256"],
+        position_space="reference_image_fraction",
+        target_space="frame_fraction",
+        frames=trace,
+    )

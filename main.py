@@ -38,6 +38,7 @@ def main():
         help="独立评估本地留出预测",
     )
     mode.add_argument("--blind-tasks", type=Path, help="导出不含真值的留出任务索引")
+    mode.add_argument("--predict", type=Path, help="从独立目录生成离线预测")
     mode.add_argument("--review", type=Path, help="只读复核本地授权清单与视频")
     mode.add_argument(
         "--evaluate", action="store_true", help="运行独立合成地图留出评估"
@@ -95,11 +96,13 @@ def main():
         from gva.gui import smoke
 
         return smoke(args.out)
-    if args.review or args.evaluate or args.score or args.blind_tasks:
+    if args.review or args.evaluate or args.score or args.blind_tasks or args.predict:
         args.out.mkdir(parents=True, exist_ok=True)
         folder = Path(
             mkdtemp(
-                prefix="blind-"
+                prefix="predict-"
+                if args.predict
+                else "blind-"
                 if args.blind_tasks
                 else "score-"
                 if args.score
@@ -110,6 +113,21 @@ def main():
             )
         )
         try:
+            if args.predict:
+                from gva.predict import predict
+
+                cv2.setNumThreads(1)
+                rows, trace = predict(args.predict, args.tessdata)
+                (folder / "trace.json").write_text(
+                    json.dumps(trace, ensure_ascii=False, indent=2), encoding="utf8"
+                )
+                temp = folder / "predictions.tmp"
+                temp.write_text(
+                    json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf8"
+                )
+                temp.replace(folder / "predictions.json")
+                print(folder)
+                return 0
             if args.blind_tasks:
                 from gva.scoring import blind_tasks
 
