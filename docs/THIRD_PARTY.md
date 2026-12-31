@@ -39,3 +39,11 @@ Windows CI 构建时 scripts/notices.py 将目录包复制到独立中文目录�
 scripts/windows_minimal.sh 按 PE 导入关系从当前工具链补入所需的已列举运行库，记录每个 DLL 的导入名。scripts/windows_minimal.py 核对 SHA-256、配置和许可字符串，枚举编码器并以单项白名单判定，检查五种解码器，通过公开 API 从内存解码原创 JPEG。只保留 Windows-minimal-audit 报告。未固定工具链全部软件包版本，未验证所有容器和编码格式，报告不构成许可判断。
 
 候选与 Windows 内部目录包隔离。现有 PyAV 还需要其他接口，不能直接把候选 DLL 放入目录包。内部包仍使用默认轮子，可能包含受限编码器，OpenCV 视频后端和工具链运行库也需独立审查。不得将此实验当成内部包已去除受限组件的证明。
+
+## 0.9 独立候选目录包
+
+CI 的 minimal-codecs 作业扩展同一锁定的 FFmpeg 8.0.1 配置，额外启用 avdevice、avfilter、swscale、swresample，构建七个动态库。它们和工具链运行库均保留 PE 导入及摘要记录。PyAV 16.1.0 源码包 SHA-256 为 a094b4fd87a3721dacf02794d3d2c82b8d712c85b9534437e82a8a978c175ffd。scripts/windows_candidate.py 从当前构建导出的 .def 生成 MSVC 导入库，在单独 venv 内编译 Python 扩展，不安装官方 av 轮子。安装临时绑定时的 .pth 只用于 CI 构建环境。不要在用户系统安装该文件。
+
+单独验证 PyAV 回放和分析、预测、GUI，再通过 PyInstaller 创建临时目录包。验证进程检查镜像范围、每个实载库的 SHA-256 与构建摘要，并执行合成编解码、GUI 窗口与预测评分入口。Windows-candidate-evidence 只提供核验报告、依赖清单、测试结果及部分许可文本。目录包本身不上传。单独的 Windows-minimal-audit 只证明库级检查，必须同时核对候选目录验证结果。
+
+精简候选仅包含 MJPEG 编码能力，未验证需要 MPEG-4 编码器的测试生成器。没有排除 OpenCV 内部的另一套视频后端，也未审完所有运行库、嵌入组件和再分发义务。不得用候选报告为默认包背书。
