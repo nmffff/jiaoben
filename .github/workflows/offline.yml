@@ -100,6 +100,10 @@ jobs:
       - name: Build isolated FFmpeg DLLs with explicit encoder allowlist
         shell: msys2 {0}
         run: bash scripts/windows_minimal.sh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: pillow==11.3.0
       - run: python scripts/windows_minimal.py
       - uses: actions/upload-artifact@v6
         with:
