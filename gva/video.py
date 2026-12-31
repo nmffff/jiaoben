@@ -3,8 +3,10 @@ import math
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import build_opener, HTTPRedirectHandler
+from urllib.request import HTTPRedirectHandler, build_opener
+
 import cv2
+
 from .core import Route, observe
 
 
@@ -84,7 +86,10 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
             raise InterruptedError("已停止")
         count += 1
         gray = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (96, 54))
-        change = lambda a: float(cv2.absdiff(gray, a).mean())
+
+        def change(a, current=gray):
+            return float(cv2.absdiff(current, a).mean())
+
         cut = prev is not None and change(prev) > 45
         segment += int(cut)
         if key is None or cut or change(key) > 2:

@@ -1,21 +1,23 @@
 from pathlib import Path
-from threading import Event
 from tempfile import TemporaryDirectory
-from PySide6.QtCore import Qt, QThread, Signal, QTimer
+from threading import Event
+
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QWidget,
     QComboBox,
+    QFileDialog,
+    QGridLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
-    QFileDialog,
-    QProgressBar,
     QPlainTextEdit,
-    QGridLayout,
+    QProgressBar,
+    QPushButton,
     QSpinBox,
+    QWidget,
 )
+
 from .core import create
 from .video import analyze, download
 

@@ -1,7 +1,8 @@
 import argparse
 from datetime import datetime
 from pathlib import Path
-from gva.core import create, ROOT
+
+from gva.core import ROOT, create
 from gva.video import analyze
 
 

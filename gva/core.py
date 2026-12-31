@@ -1,9 +1,10 @@
 import json
-from pathlib import Path
 from dataclasses import dataclass, field
 from heapq import heappop, heappush
+from pathlib import Path
 from random import Random
 from typing import Protocol
+
 import cv2
 import numpy as np
 

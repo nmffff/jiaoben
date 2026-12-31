@@ -1,7 +1,8 @@
 import cv2
 import pytest
-from gva.core import create, Route
-from gva.video import analyze, replay, download
+
+from gva.core import Route, create
+from gva.video import analyze, download, replay
 
 
 def test_roundtrip(tmp_path):
