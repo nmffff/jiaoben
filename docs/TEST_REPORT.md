@@ -138,3 +138,15 @@ b6b3d1b 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 共 114 项通过�
 ## 0.7.2 留出索引
 b73580d 本地 ruff check、数据集 15 项、全量 python -m pytest -q 115 项通过（25.04 秒）。test_independent_score 经 --blind-tasks 导出原创 MJPEG 留出源四条任务，逐项严格比较三个字段，排除训练源、标注及路径。回填预设预测并乱序提交 --score 得到预期计数。冲突标注返回 2 且无 tasks.json。未检验真实游戏录屏或外部模型训练历史。
 0.7.3 本地 ruff check 和 tests/test_dataset.py 16 项通过。原创四帧预设预测覆盖率 0.75，错误接受占全部帧 0.5，占接受帧 2/3，目标 precision、recall、F1 各 0.25。另测空计数、全部拒绝、无预测和无真值目标。未验证真实录屏或实机。
+
+## 0.8 离线端到端
+
+4471480，Linux Python 3.12.14，OpenCV 4.12.0。QT_QPA_PLATFORM=offscreen python -m pytest -q 共 124 项通过（55.29 秒），ruff check 通过。test_isolated_prediction 在预测期间移走审核目录，验证 --review、--blind-tasks、--predict、--score 的真实入口，并验证多余文件、真值字段、摘要篡改、重复任务和不存在时刻不会生成预测文件。scripts.packaged_predict.smoke 另用四个独立 Python 子进程复跑。
+
+- 按 USER_GUIDE.md 复现，SCORE_08.json 为原创样本评分。三个留出来源各 3 帧，已知区域 6 帧定位均在 0.02 容差内，原始分数 0.802–0.844。无参考区域 3 帧拒识，定位覆盖率 2/3。完整图标命中 3 个，遮挡右侧 75% 的 3 个全漏，TP/FP/FN 为 3/0/3，F1 为 2/3。目标检测独立于定位。使用同源生成的底图和模板，不能推断游戏识别能力。
+- 生成器额外传入 /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc，并在预测时加 --tessdata /tmp 使用此前核验的 chi_sim。真实本机 Tesseract 在原创视频中接受“调查”，漏“打开”，拒绝“打开商店”。OCR 仅提供复核建议。
+- python -m scripts.icon_trials 960013 24 冻结集 TP/FP/FN 为 166/0/2，半遮挡和重叠各漏一个。新种子 38249721 同参数得 168/0/0。中位耗时分别 160 和 156 ms，P95 分别 329 和 223 ms，中心误差 P95 均为 1 像素。见 ICONS_08.json、NEW_08.json。python -m scripts.oblique 斜向遮挡 24/24，错位内纹和混合楼层均无误接受，见 OBLIQUE_08.json。
+- python -m scripts.bench_neighbors 交替测试 12 张近邻与重叠图，默认局部相关与局部关闭 IPP 的中位为 581/149 ms，P95 为 707/180 ms，类别和中心无变化，见 NEIGHBORS_08.json。另一轮高负载交替测得 P95 为 1622/490 ms。半分辨率候选方案在开发样本中 P95 从 746 增至 1705 ms，已弃用。不同时间 CPU 争用差别明显，不作实时保证。
+- 复用 0.6 原创短片循环封装的 600 秒 3840×2160、5 fps、561732913 字节文件，在 0.5 Linux 隔离编解码环境运行 python -m scripts.bench_file。完整分析 3000 帧、208.754 秒，进程峰值 RSS 222584 KiB，输出 259152129 字节。601 事件中 101 个未写图，达到 500 张上限。完整性 consistent，无缺失、重复或倒序时间戳。计时不含额外跳转和对照解码。
+- Windows 窗口采集中途移动由替身测试验证。lost、unfocused、geometry_changed、frozen 和未知状态均在模拟动作到期前清空队列。未采集真实游戏或桌面，未验证物理多 DPI 或真实输入。
+- 558 秒跳转回退顺序读取，最终与独立顺序解码帧的时间和像素完全一致。python -m scripts.challenge_icons 固定四个正例组各 24/24，零误报。附加留出种子 28713495 的 168 个目标命中 165 个，半遮挡漏两个、重叠漏一个，无误报（EXTRA_08.json）。不同种子不合并报告。

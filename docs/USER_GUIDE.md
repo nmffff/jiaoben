@@ -75,3 +75,42 @@ python main.py --score datasets/manifest.json predictions.json --out runs
 
 ## 评分比率
 --score 保留 total 与 sources 原始计数。metrics.total 按合并计数计算，metrics.sources 按来源计算。coverage 为非拒识帧占全部帧比例，false_accept_rate 为错层或位置超差帧占全部帧比例，error_among_accepted 为这些错误占非拒识帧比例。目标 precision = TP/(TP+FP)，recall = TP/(TP+FN)，f1 = 2TP/(2TP+FP+FN)。分母为零时输出 JSON null。
+
+## 独立小视图预测
+
+### 本机原创演示
+
+在仓库根目录用 Python 3.12 运行下面的 PowerShell 命令。选择尚不存在的示例目录。生成器只写原创合成素材，并通过既有审核端生成任务。预测和评分也可以把 python main.py 换成 Windows 目录包的 GameVisionAgent.exe。
+
+```powershell
+python -m scripts.blind_demo runs/demo08
+python main.py --predict runs/demo08/inbox --out runs/demo08/output
+$result = Get-ChildItem runs/demo08/output -Directory -Filter 'predict-*' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+python main.py --score runs/demo08/audit/manifest.json (Join-Path $result.FullName predictions.json) --out runs/demo08/output
+```
+
+检查退出码。0 表示命令完成，2 表示读取、审核或推理失败。预测失败时查看该次目录 report.json，禁止拿旧目录结果代替。predictions.json 可直接回传评分。trace.json 保留候选分数、拒识原因和可选 OCR 复核框。添加 --tessdata 指定可信本机中文模型，OCR 不影响定位与目标评分，不执行交互。
+
+### 自备授权数据
+
+由审核端先运行 --review 和 --blind-tasks。仅在许可涵盖评估及相应交接的情况下，把必要媒体和已审核参考资料放进独立只读目录。预测进程不应有权限查看审核清单，输出另选空目录。每个视频必须已经是待定位的单一视图，面积最多 307200 像素。暂不接受需要从桌面或游戏全屏中自动找出小地图的视频。
+
+- tasks.json 使用审核端原始文件，不重新格式化。source_id 使用中性代号。
+- 将任务涉及的每个媒体按完整小写 SHA-256 命名为 摘要.video，保持文件字节不变。仅支持既有解码器允许的容器，按毫秒精确匹配。一个媒体只对应一个来源。
+- 参考图和宝箱图标均按小写 SHA-256 命名为 摘要.png。每地图楼层一张完整参考图，最多 8 张，每张至多 4096×2160 像素。图标最多 4 张，每张至多 4096 像素，均视为宝箱类别。使用独立参考资产，不从待评视频裁剪答案。目录内不得有其他文件、子目录或链接。
+- assets.json 由审核人员在核对使用许可、任务、媒体及参考图后准备。以下为格式示意，所有摘要替换为 64 位小写十六进制。仅允许列出的字段。
+
+```json
+{
+  "approved": true,
+  "tasks_sha256": "任务文件的摘要",
+  "maps": [{"map": "区域甲", "floor": "1", "sha256": "参考图摘要"}],
+  "templates": ["图标摘要"]
+}
+```
+
+assets.json 的审核声明和摘要用于本地一致性校验，不能证明权属、阻止有写权限者同时修改配置和数据，或替代系统访问控制。来源记录、许可证明、版本、采集时间、用途和复核人应保存在审核端。
+
+### 坐标及拒识
+
+position 是 Atlas 将当前视图中心配准到参考图的像素坐标除以参考图宽高。chests 是图标中心除以当前帧宽高。均从左上角向右、向下计量。评分必须使用同一标注口径。没有角色锚点或世界坐标标定，不能推导人物位置、高度或真实行动路线。Atlas 无解或冲突为 unresolved，几何匹配原始分数低于 0.55 为 low_score，两者均输出空定位。阈值是暂定的保守筛选值，分数未经真实样本概率校准。定位拒识时仍独立记录画面图标。

@@ -32,3 +32,10 @@ bash scripts/build_codec_probe.sh /path/ffmpeg.tar.gz /path/av-16.1.0.tar.gz /tm
 Windows CI 构建时 scripts/notices.py 将目录包复制到独立中文目录，从同版 PyAV 安装文件重置 avcodec DLL。副本启动 --codec-probe，执行 MJPEG 往返并使用 GetModuleFileNameW 核对进程中实际加载的库都在副本内，摘要与构建清单一致。证据保存在 notices/relocation.json。该检查验证同版重装及迁移。尚未编译和验证 Windows 无 x264/x265 的另一套 DLL，不能将 Linux 候选通过视为 Windows 通过。原 Windows 包仅限内部测试。
 
 可选 OCR 采用 [Tesseract](https://github.com/tesseract-ocr/tesseract) 和 [tessdata_fast 简体中文模型](https://github.com/tesseract-ocr/tessdata_fast)，上游项目提供 Apache-2.0 许可文本。实测 tesseract 5.5.0，chi_sim.traineddata SHA-256 为 a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730。当前程序不捆绑引擎、模型或字体，不自动下载。分发前保留许可与适用声明，核对具体引擎二进制、依赖、字体、模型版本和修改记录。第三方安装程序未审计。
+
+## Windows 最小动态库候选
+工作流 minimal-codecs 使用锁定提交的 MSYS2 安装器、MinGW64 和同一 SHA-256 核验的 FFmpeg n8.0.1 源码。构建 avutil、avcodec、avformat 共享库，关闭网络、自动探测、GPL、nonfree 和 version3。只请求 MJPEG 编码。此前尝试启用 MPEG-4 编码时配置额外引入 H.263 编码器，已移除该请求，保留 MPEG-4 解码。
+
+scripts/windows_minimal.sh 按 PE 导入关系从当前工具链补入所需的已列举运行库，记录每个 DLL 的导入名。scripts/windows_minimal.py 核对 SHA-256、配置和许可字符串，枚举编码器并以单项白名单判定，检查五种解码器，通过公开 API 从内存解码原创 JPEG。只保留 Windows-minimal-audit 报告。未固定工具链全部软件包版本，未验证所有容器和编码格式，报告不构成许可判断。
+
+候选与 Windows 内部目录包隔离。现有 PyAV 还需要其他接口，不能直接把候选 DLL 放入目录包。内部包仍使用默认轮子，可能包含受限编码器，OpenCV 视频后端和工具链运行库也需独立审查。不得将此实验当成内部包已去除受限组件的证明。

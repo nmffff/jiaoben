@@ -26,3 +26,6 @@ synthetic-v4 来自 scripts/evaluate_holdout.py 的程序化随机灰度图、�
 2026-12-31 UTC。synthetic-v5 使用 scripts/icon_trials.py 自绘方盒和菱形图标，加随机灰度、平滑纹理、渐变、噪声、矩形和环形近似负例，按场景产生独立真值。模板来自生成器，开发种子 31051，首轮留出 876431，最终独立种子 960013。scripts/evaluate_holdout.py 用地图种子 40061 和 83192 隔离校准和验证。旧专项种子 27551 仅作回归。压力长片为本地生成的 testsrc2 重编码后重复封装，不包含游戏录像。
 
 scripts/ocr_trials.py 用系统已安装的 Noto Sans CJK Regular 与 Noto Serif CJK Bold 在内存绘制原创中文测试行，使用本地简体中文模型读取。引擎、模型出处和摘要见 THIRD_PARTY.md，结果见 OCR_06.json。未保存图片或再分发模型和字体。未使用真实游戏素材。
+
+## 0.8 原创盲测样本
+scripts/blind_demo.py 以固定种子 70105–70108 绘制四幅随机纹理地图，截取画面后叠加几何图标并编码 MJPEG。第一来源仅作训练分组占位，其余三个来源用于留出。参考库只包含两个留出区域的独立完整底图，不含视图中心、局部遮挡或逐帧标签。第三个留出区域专测未知区域拒识。可选中文行通过本机 Noto Sans CJK 字体绘制。仅保存脚本和指标，不提交视频、字体、模型或用户材料。示例 example.invalid 及固定时间字段只用于测试清单结构，不代表外部采集或授权。
