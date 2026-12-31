@@ -22,6 +22,8 @@ class Pose:
 class Atlas:
     def __init__(self, maps: dict[Area, np.ndarray]):
         self.sift = cv2.SIFT_create(nfeatures=1200, contrastThreshold=0.02)
+        self.references = maps.copy()
+        self.soft = None
         self.maps = {
             key: (image.shape, self.sift.detectAndCompute(image, None))
             for key, image in maps.items()
@@ -31,9 +33,40 @@ class Atlas:
         points, desc = self.sift.detectAndCompute(view, None)
         if desc is None:
             return None
+        primary = self._match(view, points, desc, self.maps)
+        if primary and primary.score >= 0.8:
+            return primary
+        # 只有首轮证据不足才构建平滑参考。两个参考对楼层或位置意见不一时拒识。
+        if self.soft is None:
+            self.soft = {
+                key: (
+                    image.shape,
+                    self.sift.detectAndCompute(
+                        cv2.GaussianBlur(image, (7, 7), 1.4), None
+                    ),
+                )
+                for key, image in self.references.items()
+            }
+        second = self._match(view, points, desc, self.soft)
+        if (
+            primary
+            and second
+            and (
+                primary.area != second.area
+                or np.linalg.norm(np.subtract(primary.center, second.center)) > 4
+            )
+        ):
+            return None
+        return (
+            second
+            if second and (not primary or second.score > primary.score)
+            else primary
+        )
+
+    def _match(self, view, points, desc, maps) -> Pose | None:
         h, w = view.shape[:2]
         poses = []
-        for area, (shape, (features, reference)) in self.maps.items():
+        for area, (shape, (features, reference)) in maps.items():
             if reference is None or len(reference) < 2:
                 continue
             pairs = cv2.BFMatcher().knnMatch(desc, reference, k=2)

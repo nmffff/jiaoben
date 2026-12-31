@@ -105,3 +105,17 @@ def test_invalid_clock(tmp_path):
     audit = Recovery(Tracker(Calibration.fit([(0.98, True)] * 20)), tmp_path / "out")
     audit.observe(0, None)
     assert audit.observe(0, None) == ("stopped", None)
+
+
+def test_soft_reference():
+    atlas, crop, kind, area, center, *_ = list(scenes(2908, 8))[-1]
+    assert kind == "blur"
+    p = atlas.search(crop)
+    assert p and p.area == area and dist(p.center, center) < 2
+
+
+def test_evaluation_without_accepts():
+    result = evaluate(788, 961, 2)
+    assert result["total"]["coverage"] == 0
+    assert result["total"]["selective_risk"] is None
+    assert result["cases"]["wrong"]["p95_px_deg_scale"] is None

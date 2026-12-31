@@ -95,7 +95,7 @@ def scenes(seed: int, count: int):
 
 
 def evaluate(
-    calibration_seed: int = 735, holdout_seed: int = 1539, count: int = 96
+    calibration_seed: int = 736, holdout_seed: int = 1540, count: int = 96
 ) -> dict:
     if calibration_seed == holdout_seed:
         raise ValueError("校准和留出来源必须分离")
