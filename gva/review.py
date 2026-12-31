@@ -93,7 +93,7 @@ def review(root: Path, manifest: dict, model: Path | None = None) -> dict:
 
 
 def import_split(
-    root: Path, manifest: dict, split: str
+    root: Path, manifest: dict, split: str, *, include_source: bool = False
 ) -> Iterator[tuple[tuple[str, str], dict, np.ndarray]]:
     """先完整复核再按用途读入。固定已审查的本地文件，不允许在读取时改动。"""
     require(split in ("train", "holdout"), "分组")
@@ -105,6 +105,12 @@ def import_split(
             for label, _, img in annotated(
                 root / r["media"], r["frames"], Diagnostics()
             ):
+                if include_source:
+                    label = dict(
+                        label,
+                        source_id=r["source_id"].strip(),
+                        media_sha256=r["media_sha256"],
+                    )
                 yield (r["map"], r["floor"]), label, img
 
 

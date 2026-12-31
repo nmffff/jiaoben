@@ -30,6 +30,13 @@ def main():
     mode.add_argument(
         "--codec-probe", action="store_true", help="核对 Windows 目录包实际加载的解码库"
     )
+    mode.add_argument(
+        "--score",
+        nargs=2,
+        type=Path,
+        metavar=("MANIFEST", "PREDICTIONS"),
+        help="独立评估本地留出预测",
+    )
     mode.add_argument("--review", type=Path, help="只读复核本地授权清单与视频")
     mode.add_argument(
         "--evaluate", action="store_true", help="运行独立合成地图留出评估"
@@ -87,13 +94,24 @@ def main():
         from gva.gui import smoke
 
         return smoke(args.out)
-    if args.review or args.evaluate:
+    if args.review or args.evaluate or args.score:
         args.out.mkdir(parents=True, exist_ok=True)
         folder = Path(
-            mkdtemp(prefix="review-" if args.review else "synthetic-", dir=args.out)
+            mkdtemp(
+                prefix="score-"
+                if args.score
+                else "review-"
+                if args.review
+                else "synthetic-",
+                dir=args.out,
+            )
         )
         try:
-            if args.review:
+            if args.score:
+                from gva.scoring import score
+
+                report = score(*args.score)
+            elif args.review:
                 from gva.review import review
 
                 manifest = json.loads(args.review.read_text(encoding="utf8"))

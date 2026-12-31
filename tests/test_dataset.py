@@ -125,3 +125,90 @@ def test_review_cli(tmp_path, monkeypatch, manifest):
     )
     assert "用途" in report["detail"]
     assert "example.invalid" not in str(report)
+
+
+def test_independent_score(tmp_path, manifest, monkeypatch):
+    import json
+    import sys
+
+    import cv2
+
+    from gva.scoring import matches
+    from main import main
+
+    assert matches([[0, 0], [0.03, 0]], [[0.015, 0], [0, 0]]) == 2
+    for i, r in enumerate(manifest["sources"]):
+        path = tmp_path / f"source{i}.avi"
+        writer = cv2.VideoWriter(
+            str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (160, 96)
+        )
+        rng = np.random.default_rng(i)
+        for _ in range(4):
+            writer.write(rng.integers(0, 256, (96, 160, 3), dtype=np.uint8))
+        writer.release()
+        r.update(
+            media=path.name, media_sha256=hashlib.sha256(path.read_bytes()).hexdigest()
+        )
+    frame = r["frames"][0]
+    r["frames"] = [dict(frame, ms=i * 100) for i in range(4)]
+    pose = dict(map="demo", floor="1", position=[0.1, 0.4])
+    rows = [
+        dict(
+            source_id="1",
+            media_sha256=r["media_sha256"],
+            ms=i * 100,
+            pose=p,
+            chests=[[0.2, 0.5]] if i == 0 else [[0.6, 0.8]],
+        )
+        for i, p in enumerate(
+            (pose, None, dict(pose, floor="2"), dict(pose, position=[0, 0]))
+        )
+    ]
+    m, p = tmp_path / "清单.json", tmp_path / "预测.json"
+
+    def run(records, status=2):
+        out = tmp_path / str(len(list(tmp_path.iterdir())))
+        m.write_text(json.dumps(manifest), encoding="utf8")
+        p.write_text(json.dumps(records), encoding="utf8")
+        monkeypatch.setattr(
+            sys, "argv", ["main", "--score", str(m), str(p), "--out", str(out)]
+        )
+        assert main() == status
+        report = json.loads(
+            next(out.glob("score-*/report.json")).read_text(encoding="utf8")
+        )
+        assert ("total" in report) == (status == 0)
+        return report
+
+    report = run(rows[::-1], 0)
+    assert report["sources"] == {
+        "1": dict(
+            frames=4,
+            located=1,
+            rejected=1,
+            wrong_area=1,
+            wrong_position=1,
+            tp=1,
+            fp=3,
+            fn=3,
+        )
+    }
+    run([])
+    run(rows[:-1])
+    run(rows + [rows[0]])
+    run(
+        rows
+        + [
+            dict(
+                rows[0],
+                source_id="0",
+                media_sha256=manifest["sources"][0]["media_sha256"],
+            )
+        ]
+    )
+    run([dict(rows[0], chests=[[0.2, 0.5], [0.2, 0.5]]), *rows[1:]])
+    r["frames"].append(dict(frame, position=[0.9, 0.9]))
+    run(rows)
+    r["frames"].pop()
+    r["frames"][0].pop("position")
+    run(rows)
