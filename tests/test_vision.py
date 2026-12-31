@@ -63,3 +63,45 @@ def test_calibration():
     cal = Calibration.fit([(0.3, True)] * 6 + [(0.7, False)] * 6)
     assert cal.probability(0.3) == cal.probability(0.7) == 0.5
     assert not cal.accepts(0.95)
+
+
+def test_recovery_evidence(tmp_path):
+    import json
+
+    from gva.recovery import Recovery
+
+    folder = tmp_path / "events"
+    audit = Recovery(
+        Tracker(Calibration.fit([(0.98, True)] * 20)), folder, save_frames=True
+    )
+    good = Pose(("A", "2"), (12, 12), 0, 1, 0.98)
+    gray = np.zeros((400, 800), np.uint8)
+    assert audit.observe(100, good) == ("located", good)
+    assert audit.observe(200, good, "occluded", gray) == ("relocalize", None)
+    assert audit.observe(300, good) == ("confirm", None)
+    assert audit.observe(400, good) == ("located", good)
+    assert audit.observe(500, good, "popup") == ("stopped", None)
+    assert audit.observe(600, good) == ("stopped", None)
+    log = [
+        json.loads(s)
+        for s in (folder / "events.jsonl").read_text(encoding="utf8").splitlines()
+    ]
+    assert len(log) == 5 and log[1]["review_ms"] == 100 and log[-1]["review_ms"] == 400
+    assert (folder / log[1]["evidence"]).is_file()
+
+
+@pytest.mark.parametrize("state", ["cancel", "unfocused", "combat", "error", "invalid"])
+def test_no_stale_pose(tmp_path, state):
+    from gva.recovery import Recovery
+
+    audit = Recovery(Tracker(Calibration.fit([(0.98, True)] * 20)), tmp_path / "out")
+    assert audit.observe(0, None, state) == ("stopped", None)
+    assert audit.observe(1, None) == ("stopped", None)
+
+
+def test_invalid_clock(tmp_path):
+    from gva.recovery import Recovery
+
+    audit = Recovery(Tracker(Calibration.fit([(0.98, True)] * 20)), tmp_path / "out")
+    audit.observe(0, None)
+    assert audit.observe(0, None) == ("stopped", None)
