@@ -1,7 +1,7 @@
 # 操作指南
 1. 离线模式自带示例。调整每步毫秒后开始。蓝绿色圆点是角色，灰格为墙，黄色为目标，绿色为已开。暂停、继续、窗口内 Esc 停止。程序不注册系统热键、不控制真实按键。
 2. 进度包含跳过，收集数只算新开。结束查看日志目录（用户主目录 GameVisionAgent/runs/时间戳）。report.json 记录每步模拟时间、持续时间、位置、原因和目标。finished 只表示处理完，检查 results 中的 collected、already_open、missing、stuck、unreachable。last.png 为最后可用画面，丢帧时可能没有。
-3. 选择本人有权处理的可信本地视频，或输入无需登录和重定向的 HTTPS 视频直链（512 MiB 内）。点分析。网页链接不支持。停止分析要等待当前网络读取或解码返回。关键帧保存在本机，注意隐私和磁盘空间。
+3. 选择本人有权处理的可信本地视频，或输入无需登录和重定向的 HTTPS 视频直链（512 MiB 内）。点分析。网页链接不支持。停止桌面分析会终止本次分析子进程，回放停止仍需等待当前解码返回。关键帧保存在本机，注意隐私和磁盘空间。
 4. analysis.json 中 motion 是相邻关键帧在 640×360 图像中的位移估计，空值表示证据不足。切镜、重复和匹配均可能误判。仅对与当前路线尺寸一致、连续且有开箱反馈的合成地图尝试导出 route.json。点选择路线载入。自定义路线格式见 routes/demo.json，坐标从左上角零开始，向右向下为正，墙不能覆盖起点或目标。
 5. 批量分析用 python main.py --analyze a.mp4 b.avi --out runs/batch，使用新目录避免旧文件混淆。回放 API 为 gva.video.replay(path, start=2, speed=0.5, loops=2, limit=10)，path 为 pathlib.Path，秒定位，speed=0 表示不限速，limit=1 逐帧。自定义模拟用 --config 指向 default.json 的副本，drift 为随机偏移概率。
 
@@ -11,3 +11,8 @@
 批量命令会在输出根目录下新建 batch-* 文件夹，batch.json 按输入顺序从 0 编号。坏文件记录错误类别，其余继续，若有失败整体退出码为 1。直接调用 analyze 时已有分析文件的目录将被拒绝。
 
 命令行压力测试用 python main.py --simulate --config config/stress.json --out runs/stress。latency_ticks 表示操作延迟的时钟步数，frame_stride 表示每多少步观测，events 按从零起的步号注入单步事件。noise 偏移角色标记，fall 回到起点，battle 暂停，mask 遮挡，lost 丢帧，ambiguous 双标记，stuck 忽略当步指令。以上均为合成测试。
+
+## 0.3 诊断和限制
+跳转按视频显示时间，变速停顿内返回下一帧。analysis.json 的 diagnostics 中 missing、repeated、backward 分别记录无效、重复和倒退时间戳，修正值按帧率估计。duration_warning 表示画面比声明时长明显短，需人工核查，本次不导出路线。motion 中 rotation_deg 为归一化画面逆时针角度，scale 是比例，median_error_px 为内点残差中位数。不能据此确定角色位置或朝向。
+
+最多处理每帧 4096×2160 个像素。每次分析最多保存 500 张、合计 256 MiB 关键帧图，超限仅保留事件，skipped_images 记录未写图片数。写入前预留 128 MiB。关键帧和轨迹合计约 10 万条时请分段处理。分析失败可更换空目录重试。
