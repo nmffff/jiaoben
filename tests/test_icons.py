@@ -81,3 +81,20 @@ def test_oblique_evidence():
     crop = np.where(x - 16 > y - 12, icon, 95).astype(np.uint8)
     assert _visible(crop, icon) > 0.95
     assert _visible(icon, icon) == 0
+
+
+def test_local_backend_restored():
+    from gva.vision import _local_corr
+
+    original = cv2.ipp.useIPP()
+    try:
+        for enabled in (True, False):
+            cv2.ipp.setUseIPP(enabled)
+            before = cv2.ipp.useIPP()
+            assert _local_corr(symbol(), symbol())[0, 0] > 0.999
+            assert cv2.ipp.useIPP() == before
+            with pytest.raises(cv2.error):
+                _local_corr(symbol(), symbol().astype(np.float32))
+            assert cv2.ipp.useIPP() == before
+    finally:
+        cv2.ipp.setUseIPP(original)

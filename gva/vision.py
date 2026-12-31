@@ -296,6 +296,18 @@ def _scales(
         yield scale, models
 
 
+def _local_corr(patch: np.ndarray, model: np.ndarray) -> np.ndarray:
+    """小范围复核绕开 IPP 启动开销，退出后恢复当前线程设置。"""
+    enabled = cv2.ipp.useIPP()
+    if not enabled:
+        return cv2.matchTemplate(patch, model, cv2.TM_CCOEFF_NORMED)
+    try:
+        cv2.ipp.setUseIPP(False)
+        return cv2.matchTemplate(patch, model, cv2.TM_CCOEFF_NORMED)
+    finally:
+        cv2.ipp.setUseIPP(True)
+
+
 def detect(
     image: np.ndarray, icon: np.ndarray, threshold: float = 0.84
 ) -> list[Detection]:
@@ -333,9 +345,7 @@ def detect(
                     rotated = models[j]
                     peak, x, y = coarse, u, v
                     if j != index:
-                        _, peak, _, (dx, dy) = cv2.minMaxLoc(
-                            cv2.matchTemplate(roi, rotated, cv2.TM_CCOEFF_NORMED)
-                        )
+                        _, peak, _, (dx, dy) = cv2.minMaxLoc(_local_corr(roi, rotated))
                         x, y = left + dx, top + dy
                     if peak < 0.49:
                         continue
@@ -367,9 +377,7 @@ def detect(
                     (w, h),
                     borderMode=cv2.BORDER_REPLICATE,
                 )
-                _, score, _, (dx, dy) = cv2.minMaxLoc(
-                    cv2.matchTemplate(sub, model, cv2.TM_CCOEFF_NORMED)
-                )
+                _, score, _, (dx, dy) = cv2.minMaxLoc(_local_corr(sub, model))
                 if score >= threshold:
                     hits.append(
                         Detection((x + dx + w // 2, y + dy + h // 2), (w, h), score)
@@ -398,9 +406,7 @@ def detect(
                     refined = cv2.warpAffine(
                         test, matrix, (w, h), borderMode=cv2.BORDER_REPLICATE
                     )
-                    full = float(
-                        cv2.matchTemplate(patch, refined, cv2.TM_CCOEFF_NORMED)[0, 0]
-                    )
+                    full = float(_local_corr(patch, refined)[0, 0])
                     if full >= 0.49:
                         local = _visible(patch, refined)
                         if (
