@@ -134,6 +134,7 @@ def observe(frame: np.ndarray | None, size: Point) -> View | None:
 
 class Port(Protocol):
     event: str
+    delivered_open: Point | None
 
     def cancel(self) -> None: ...
     def advance(self) -> str: ...
@@ -153,6 +154,7 @@ class World:
         self.fault = ""
         self.heading = 0
         self.events = {}
+        self.delivered_open: Point | None = None
         self.tick_index = 0
         self.event = ""
         self.stride = 1
@@ -185,12 +187,13 @@ class World:
 
     def advance(self) -> str:
         # 每个模拟时钟推进一次。失去观察或场景突变时撤销未交付的动作。
+        self.delivered_open = None
         i = self.tick_index
         self.tick_index += 1
         self.event = self.events.get(str(i), "")
         if self.event == "fall":
             self.pos = self.r.start
-        if self.event in ("fall", "battle", "lost", "mask", "ambiguous"):
+        if self.event in ("fall", "battle", "lost", "mask", "ambiguous", "stuck"):
             self.cancel()
         if self.queued:
             due, kind, point = self.queued
@@ -256,6 +259,7 @@ class World:
         if self.fault == "stuck":
             return
         if kind == "open" and self.pos == point and point in self.closed:
+            self.delivered_open = point
             self.closed.remove(point)
             self.opened.add(point)
         if kind == "move":
@@ -320,6 +324,9 @@ class Agent:
             )
             return
         wait = self.port.advance()
+        # 只有真正交付的交互才等待画面确认，排队或撤销均不计功。
+        if self.port.delivered_open == self.route.targets[len(self.results)]:
+            self.pending = True
         v = None
         if not wait:
             self.image = self.port.frame()
@@ -363,7 +370,6 @@ class Agent:
                 outcome = "unreachable"
             elif len(path) == 1:
                 kind, reason = "open", "已到达，等待下一帧确认"
-                self.pending = True
             else:
                 kind, point, reason = "move", path[1], "按当前观察重新规划"
         if outcome:
@@ -391,6 +397,8 @@ class Agent:
         )
         if kind in ("move", "open"):
             self.port.act(kind, point)
+            if kind == "open" and self.port.delivered_open == point:
+                self.pending = True
 
     def save(self, folder: Path):
         folder.mkdir(parents=True, exist_ok=True)

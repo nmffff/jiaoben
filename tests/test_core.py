@@ -169,3 +169,20 @@ def test_route_change_stops(tmp_path):
     a.tick()
     assert a.state == "safety_stop"
     assert "map_changed" in (out / "events.jsonl").read_text()
+
+
+@pytest.mark.parametrize("event", ["battle", "lost", "fall", "stuck"])
+def test_cancelled_open_not_credited(event):
+    a = create()
+    first = a.route.targets[0]
+    a.port.pos = first
+    a.port.latency = 1
+    a.port.events = {"1": event}
+    a.tick()
+    assert a.port.queued and not a.pending
+    a.port.closed.remove(first)
+    a.port.opened.add(first)
+    a.tick()
+    assert not a.pending
+    a.port.latency = 0
+    assert run(a) == ["already_open", "collected", "collected"]
