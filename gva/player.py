@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from .decoder import Diagnostics, replay
+from .display import Preview, follow_screen
 
 
 class Decoder(QThread):
@@ -67,9 +68,8 @@ class Player(QDialog):
         self.setWindowTitle("本地视频回放 · 静音")
         self.resize(850, 560)
         layout = QGridLayout(self)
-        self.preview = QLabel()
+        self.preview = Preview()
         self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setMinimumSize(1, 1)
         layout.addWidget(self.preview, 0, 0, 1, 7)
         layout.setRowStretch(0, 1)
         self.status = QLabel()
@@ -107,6 +107,10 @@ class Player(QDialog):
         self.closing = False
         self.playing = True
         self.restart()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        follow_screen(self)
 
     def restart(self) -> None:
         self.timer.stop()
@@ -171,9 +175,7 @@ class Player(QDialog):
         self.pending = None
         h, w = img.shape[:2]
         q = QImage(img.data, w, h, img.strides[0], QImage.Format_BGR888)
-        self.preview.setPixmap(
-            QPixmap.fromImage(q).scaled(self.preview.size(), Qt.KeepAspectRatio)
-        )
+        self.preview.setPixmap(QPixmap.fromImage(q))
         stats = self.worker.stats
         note = "索引定位" if stats.indexed else "顺序解码"
         self.status.setText(f"{t:.3f} 秒 · {note} · 修正时间戳 {stats.repaired}")

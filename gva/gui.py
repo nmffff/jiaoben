@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from .core import ROOT, create
+from .display import Preview, follow_screen
 from .player import Player
 from .video import analyze, download, sample
 
@@ -100,7 +101,7 @@ class Window(QWidget):
         button("本地回放", self.play_video, 2, 2)
         button("选择路线", lambda: self.pick(self.route, "路线 (*.json)"), 2, 3)
         self.screen = put(
-            QLabel("合成地图预览   /   青色角色   金色目标   绿色已开"), 3, 0, 4
+            Preview("合成地图预览   /   青色角色   金色目标   绿色已开"), 3, 0, 4
         )
         self.screen.setAlignment(Qt.AlignCenter)
         grid.setRowStretch(3, 1)
@@ -123,6 +124,10 @@ class Window(QWidget):
         self.timer.timeout.connect(self.step)
         self.shortcut = QShortcut("Esc", self)
         self.shortcut.activated.connect(self.stop)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        follow_screen(self)
 
     def pick(self, field, pattern):
         path, _ = QFileDialog.getOpenFileName(self, "选择文件", "", pattern)
@@ -204,9 +209,7 @@ class Window(QWidget):
             if a.image is not None:
                 h, w = a.image.shape[:2]
                 q = QImage(a.image.data, w, h, a.image.strides[0], QImage.Format_BGR888)
-                self.screen.setPixmap(
-                    QPixmap.fromImage(q).scaled(550, 300, Qt.KeepAspectRatio)
-                )
+                self.screen.setPixmap(QPixmap.fromImage(q))
             self.progress.setValue(len(a.results))
             self.count = sum(r["result"] == "collected" for r in a.results)
             self.status.setText(f"运行中 · 本次收集 {self.count}")
@@ -261,7 +264,7 @@ def smoke(folder: Path) -> int:
     window.show()
     # 用独立临时目录验证打包后的 MJPEG 编解码与路线提取，不保留视频。
     with TemporaryDirectory() as tmp:
-        path = sample(Path(tmp) / "sample")
+        path = sample(Path(tmp) / "中文 示例")
         if not analyze(path, Path(tmp) / "analysis")["exported"]:
             return 3
     window.start()

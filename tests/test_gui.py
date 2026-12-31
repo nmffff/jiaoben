@@ -94,3 +94,28 @@ def test_example(tmp_path):
     w.source.clear()
     assert not w.use_result.isEnabled()
     w.close()
+
+
+def test_small_desktop(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = Window(
+        ROOT / "routes/demo.json", ROOT / "config/default.json", lambda: tmp_path
+    )
+    w.show()
+    try:
+        app.processEvents()
+        w.start()
+        w.step()
+        w.pause()
+        for width, height in [(900, 680), (780, 530), (960, 700)]:
+            w.resize(width, height)
+            app.processEvents()
+            pix = w.screen.pixmap().deviceIndependentSize()
+            assert (
+                pix.width() <= w.screen.width() + 1
+                and pix.height() <= w.screen.height() + 1
+            )
+            assert w.height() <= height and w.width() <= width
+            assert w.rect().contains(w.use_result.geometry())
+    finally:
+        w.close()
