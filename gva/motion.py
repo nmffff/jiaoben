@@ -45,6 +45,14 @@ def register(before: Features, after: Features) -> dict | None:
         return None
     center = np.array([272, 152])
     dx, dy = matrix[:, :2] @ center + matrix[:, 2] - center
+    # 角度采用图像中逆时针为正。误差在归一化画布中计算，不外推世界坐标。
+    residual = support @ matrix[:, :2].T + matrix[:, 2] - dst[mask.ravel() != 0]
     return dict(
-        dx=float(dx), dy=float(dy), inliers=int(mask.sum()), ratio=float(mask.mean())
+        rotation_deg=float(np.degrees(np.arctan2(matrix[0, 1], matrix[0, 0]))),
+        scale=float(np.hypot(matrix[0, 0], matrix[0, 1])),
+        median_error_px=float(np.median(np.linalg.norm(residual, axis=1))),
+        dx=float(dx),
+        dy=float(dy),
+        inliers=int(mask.sum()),
+        ratio=float(mask.mean()),
     )
