@@ -103,6 +103,44 @@ def build() -> None:
     shutil.copy("minimal.json", REPORT)
 
 
+def pe_imports(path: Path) -> dict:
+    import pefile
+
+    keys = ("IMPORT", "DELAY_IMPORT")
+    with pefile.PE(str(path), fast_load=True) as pe:
+        pe.parse_data_directories(
+            directories=[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_" + k] for k in keys
+            ]
+        )
+        return {
+            k.lower(): sorted(
+                {e.dll.decode("ascii") for e in getattr(pe, "DIRECTORY_ENTRY_" + k, [])}
+            )
+            for k in keys
+        }
+
+
+def opencv_files(folder: Path, entries: list[dict]) -> list[dict]:
+    files = []
+    for entry in entries:
+        rel = Path(entry["file"].lower())
+        if rel.suffix not in (".dll", ".pyd") or not (
+            rel.name.startswith(("opencv", "cv2"))
+            or "cv2" in rel.parts
+            or "ffmpeg" in rel.name
+        ):
+            continue
+        path = folder / entry["file"]
+        with path.open("rb") as fp:
+            if hashlib.file_digest(fp, "sha256").hexdigest() != entry["sha256"]:
+                raise ValueError("OpenCV 摘要不匹配")
+        files.append({**entry, **pe_imports(path)})
+    if not any(Path(f["file"]).match("cv2*.pyd") and f["import"] for f in files):
+        raise ValueError("缺少 cv2 扩展或 PE 导入")
+    return files
+
+
 def verify() -> None:
     from scripts.notices import collect
 
@@ -118,9 +156,8 @@ def verify() -> None:
         )
     if not (REPORT / "gui-smoke/preview.png").is_file():
         raise ValueError("目录包窗口验证失败")
-    modules = json.loads(
-        (REPORT / "codec-probe/codec.json").read_text(encoding="utf8")
-    )["modules"]
+    probe = json.loads((REPORT / "codec-probe/codec.json").read_text(encoding="utf8"))
+    modules = probe["modules"]
     audit = json.loads(manifest.read_text(encoding="utf8"))
     evidence = json.loads((REPORT / "minimal.json").read_text(encoding="utf8"))
     loaded = {
@@ -133,10 +170,23 @@ def verify() -> None:
         "x264" in p.lower() or "x265" in p.lower() for p in audit["review"]
     ):
         raise ValueError((loaded, expected))
+    opencv = dict(
+        **probe["opencv"],
+        binaries=opencv_files(folder, audit["binaries"]),
+        scope="Build flags and PE imports only. Static codecs and dynamic plugins remain unaudited.",
+    )
+    print("OpenCV evidence", json.dumps(opencv))
     smoke([str(exe)], REPORT / "score.json")
     (REPORT / "verified.json").write_text(
         json.dumps(
-            dict(loaded=loaded, pyav_source=SHA, release_approved=False), indent=2
+            dict(
+                opencv=opencv,
+                pyav_seven_dlls_verified=len(loaded) == 7,
+                loaded=loaded,
+                pyav_source=SHA,
+                release_approved=False,
+            ),
+            indent=2,
         ),
         encoding="utf8",
     )

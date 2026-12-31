@@ -7,6 +7,27 @@ from ctypes import wintypes
 from pathlib import Path
 
 
+def opencv_info() -> dict:
+    import cv2
+
+    build = cv2.getBuildInformation()
+    section = (
+        build.replace("\r\n", "\n")
+        .partition("Video I/O:")[2]
+        .split("\n\n", 1)[0]
+        .strip()
+    )
+    if not any(line.strip().startswith("FFMPEG:") for line in section.splitlines()):
+        raise RuntimeError("缺少 OpenCV 视频后端构建信息")
+    return dict(
+        version=cv2.__version__,
+        video_io=section,
+        build_sha256=hashlib.sha256(build.encode()).hexdigest(),
+        encoder_allowlist_verified=False,
+        runtime_backend_verified=False,
+    )
+
+
 def verify(package: Path) -> dict:
     package = package.resolve()
     manifest = json.loads(
@@ -50,4 +71,8 @@ def verify(package: Path) -> dict:
         loaded.append(path.relative_to(package).as_posix())
     if not any(Path(p).name.lower().startswith("avcodec-") for p in loaded):
         raise RuntimeError("未找到已加载的解码库")
-    return {"modules": sorted(set(loaded)), "release_approved": False}
+    return {
+        "opencv": opencv_info(),
+        "modules": sorted(set(loaded)),
+        "release_approved": False,
+    }

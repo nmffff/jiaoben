@@ -27,3 +27,34 @@ def test_distinct_builds(tmp_path):
     (path / "relocation.json").write_text(json.dumps(dict(modules=[])))
     with pytest.raises(ValueError):
         compare(a, b)
+
+
+def test_opencv_evidence(monkeypatch, tmp_path):
+    import cv2
+    import hashlib
+    from gva.codec_runtime import opencv_info
+    from scripts import windows_candidate as candidate
+
+    info = opencv_info()
+    assert "FFMPEG:" in info["video_io"]
+    assert (
+        not info["encoder_allowlist_verified"] and not info["runtime_backend_verified"]
+    )
+    monkeypatch.setattr(cv2, "getBuildInformation", lambda: "FFMPEG: YES")
+    with pytest.raises(RuntimeError):
+        opencv_info()
+    entries = []
+    for name in ("cv2.pyd", "opencv_videoio_ffmpeg64.dll", "other.dll"):
+        (tmp_path / name).write_bytes(b"fixture")
+        entries.append(dict(file=name, sha256=hashlib.sha256(b"fixture").hexdigest()))
+    monkeypatch.setattr(
+        candidate,
+        "pe_imports",
+        lambda path: {"import": ["system.dll"], "delay_import": []},
+    )
+    assert len(candidate.opencv_files(tmp_path, entries)) == 2
+    with pytest.raises(ValueError, match="PE"):
+        candidate.opencv_files(tmp_path, entries[1:])
+    (tmp_path / entries[1]["file"]).write_bytes(b"changed")
+    with pytest.raises(ValueError, match="摘要"):
+        candidate.opencv_files(tmp_path, entries)
