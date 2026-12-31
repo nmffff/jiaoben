@@ -3,9 +3,11 @@
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 from importlib.metadata import distribution
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def inventory(package: Path) -> dict:
@@ -83,5 +85,41 @@ def collect(package: Path) -> None:
     )
 
 
+def check_relocation(package: Path) -> None:
+    """用已安装的同一轮子重新放置 DLL，在隔离副本验证中文路径与加载来源。"""
+    dist = distribution("av")
+    originals = {
+        f.name: dist.locate_file(f)
+        for f in dist.files or []
+        if f.name.lower().startswith("avcodec-") and f.suffix.lower() == ".dll"
+    }
+    with TemporaryDirectory() as tmp:
+        staged = Path(tmp) / "迁移测试"
+        shutil.copytree(package, staged)
+        replaced = []
+        for path in staged.rglob("*.dll"):
+            if path.name in originals:
+                shutil.copyfile(originals[path.name], path)
+                replaced.append(path.name)
+        if not replaced:
+            raise RuntimeError("未找到可重置的 PyAV 解码库")
+        out = Path(tmp) / "report"
+        subprocess.run(
+            [str(staged / "GameVisionAgent.exe"), "--codec-probe", "--out", str(out)],
+            check=True,
+            timeout=90,
+            cwd=tmp,
+        )
+        report = json.loads((out / "codec.json").read_text(encoding="utf8"))
+        if not set(replaced).intersection(Path(p).name for p in report["modules"]):
+            raise RuntimeError("解码库未从迁移目录加载")
+        report["same_build_reinstalled"] = replaced
+        (package / "notices/relocation.json").write_text(
+            json.dumps(report, indent=2), encoding="utf8"
+        )
+
+
 if __name__ == "__main__":
     collect(Path(sys.argv[1]))
+    if sys.platform == "win32":
+        check_relocation(Path(sys.argv[1]))

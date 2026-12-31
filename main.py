@@ -26,6 +26,9 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--gui-smoke", action="store_true")
     mode.add_argument("--simulate", action="store_true")
+    mode.add_argument(
+        "--codec-probe", action="store_true", help="核对 Windows 目录包实际加载的解码库"
+    )
     mode.add_argument("--review", type=Path, help="只读复核本地授权清单与视频")
     mode.add_argument(
         "--evaluate", action="store_true", help="运行独立合成地图留出评估"
@@ -33,6 +36,22 @@ def main():
     mode.add_argument("--analyze", nargs="+", type=Path)
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
+    if args.codec_probe:
+        import sys
+
+        from gva.codec_runtime import verify
+
+        if sys.platform != "win32" or not getattr(sys, "frozen", False):
+            return 2
+        from gva.video import sample
+
+        args.out.mkdir(parents=True, exist_ok=True)
+        sample(args.out / "sample")
+        result = verify(Path(sys.executable).parent)
+        (args.out / "codec.json").write_text(
+            json.dumps(result, indent=2), encoding="utf8"
+        )
+        return 0
     if args.gui_smoke:
         from gva.gui import smoke
 

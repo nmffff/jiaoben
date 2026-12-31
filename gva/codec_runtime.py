@@ -1,0 +1,45 @@
+"""在 Windows 目录测试包内检查已加载模块，不加载外部 DLL。"""
+
+import ctypes
+import hashlib
+import json
+from ctypes import wintypes
+from pathlib import Path
+
+
+def verify(package: Path) -> dict:
+    package = package.resolve()
+    manifest = json.loads(
+        (package / "notices/binary-audit.json").read_text(encoding="utf8")
+    )
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel.GetModuleHandleW
+    handle.argtypes = [wintypes.LPCWSTR]
+    handle.restype = wintypes.HMODULE
+    filename = kernel.GetModuleFileNameW
+    filename.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    filename.restype = wintypes.DWORD
+    loaded = []
+    for entry in manifest["binaries"]:
+        rel = Path(entry["file"])
+        if rel.suffix.lower() != ".dll" or not rel.name.lower().startswith(
+            ("avcodec-", "avformat-", "avutil-", "swscale-")
+        ):
+            continue
+        module = handle(rel.name)
+        if not module:
+            continue
+        buf = ctypes.create_unicode_buffer(32768)
+        n = filename(module, buf, len(buf))
+        if not 0 < n < len(buf):
+            raise OSError("读取动态库路径失败")
+        path = Path(buf.value).resolve()
+        if not path.is_relative_to(package):
+            raise RuntimeError("解码库回退到包外路径")
+        with path.open("rb") as fp:
+            if hashlib.file_digest(fp, "sha256").hexdigest() != entry["sha256"]:
+                raise RuntimeError("解码库与构建清单不一致")
+        loaded.append(path.relative_to(package).as_posix())
+    if not any(Path(p).name.lower().startswith("avcodec-") for p in loaded):
+        raise RuntimeError("未找到已加载的解码库")
+    return {"modules": sorted(set(loaded)), "release_approved": False}
