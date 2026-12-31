@@ -23,10 +23,16 @@ def main():
     p = argparse.ArgumentParser(description="GameVisionAgent 离线实验室")
     p.add_argument("--route", type=Path, default=ROOT / "routes/demo.json")
     p.add_argument("--config", type=Path, default=ROOT / "config/default.json")
-    p.add_argument("--simulate", action="store_true")
-    p.add_argument("--analyze", nargs="+", type=Path)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--gui-smoke", action="store_true")
+    mode.add_argument("--simulate", action="store_true")
+    mode.add_argument("--analyze", nargs="+", type=Path)
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
+    if args.gui_smoke:
+        from gva.gui import smoke
+
+        return smoke(args.out)
     if args.analyze:
         args.out.mkdir(parents=True, exist_ok=True)
         folder = Path(mkdtemp(prefix="batch-", dir=args.out))

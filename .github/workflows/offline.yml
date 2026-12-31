@@ -30,6 +30,7 @@ jobs:
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - run: python -m pytest -q --junitxml=runs/junit.xml
       - run: python main.py --simulate --out runs/demo
+      - run: python main.py --gui-smoke --out runs/gui
       - if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -45,6 +46,18 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'packaged simulation failed' }
           $result = Get-Content runs/packaged/report.json -Raw -Encoding UTF8 | ConvertFrom-Json
           if (($result.state -ne 'finished') -or (@($result.results | Where-Object result -eq 'collected').Count -ne 3)) { throw 'wrong collection count' }
+      - name: Verify packaged Windows Qt window
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          $p = Start-Process dist/GameVisionAgent/GameVisionAgent.exe -ArgumentList '--gui-smoke','--out','runs/native' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path runs/native/preview.png)) { throw 'native window failed' }
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Windows-native-smoke
+          path: runs/native/
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:

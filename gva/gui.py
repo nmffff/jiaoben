@@ -212,3 +212,36 @@ def launch(route, config, output):
     window = Window(route, config, output)
     window.show()
     return app.exec()
+
+
+def smoke(folder: Path) -> int:
+    """使用包内资源验证 Qt 事件循环，只截取本程序的合成预览。"""
+    from .core import ROOT
+
+    app = QApplication([])
+    window = Window(
+        ROOT / "routes/demo.json", ROOT / "config/stress.json", lambda: folder
+    )
+    window.speed.setValue(10)
+    window.show()
+    window.start()
+
+    def check():
+        if window.timer.isActive():
+            return
+        ok = (
+            window.agent is not None
+            and window.agent.state == "finished"
+            and window.progress.value() == 3
+            and window.count == 3
+            and not window.screen.pixmap().isNull()
+            and (folder / "report.json").is_file()
+            and window.screen.grab().save(str(folder / "preview.png"))
+        )
+        app.exit(0 if ok else 1)
+
+    probe = QTimer(window)
+    probe.timeout.connect(check)
+    probe.start(100)
+    QTimer.singleShot(30000, lambda: app.exit(2))
+    return app.exec()
