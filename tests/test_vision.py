@@ -119,3 +119,17 @@ def test_evaluation_without_accepts():
     assert result["total"]["coverage"] == 0
     assert result["total"]["selective_risk"] is None
     assert result["cases"]["wrong"]["p95_px_deg_scale"] is None
+
+
+def test_intermediate_scale_rotation():
+    image = np.full((112, 150), 120, np.uint8)
+    patch = cv2.resize(symbol(), None, fx=0.81, fy=0.81)
+    h, w = patch.shape
+    image[25 : 25 + h, 40 : 40 + w] = cv2.warpAffine(
+        patch,
+        cv2.getRotationMatrix2D((w / 2, h / 2), 7, 1),
+        (w, h),
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    hits = detect(image, symbol())
+    assert len(hits) == 1 and dist(hits[0].center, (40 + w // 2, 25 + h // 2)) < 2

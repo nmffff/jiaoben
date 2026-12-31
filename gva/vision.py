@@ -196,12 +196,12 @@ def detect(
 ) -> list[Detection]:
     """多尺度相关匹配，以中心距离合并相邻响应。"""
     hits = []
-    for scale in (0.75, 1.0, 1.25, 1.5):
+    for scale in (0.75, 0.8, 0.9, 1.0, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5):
         template = cv2.resize(icon, None, fx=scale, fy=scale)
         h, w = template.shape
         if h > image.shape[0] or w > image.shape[1] or template.std() < 5:
             continue
-        for angle in (-15, 0, 15):
+        for angle in (-15, -7.5, 0, 7.5, 15):
             rotated = cv2.warpAffine(
                 template,
                 cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1),
