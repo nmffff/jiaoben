@@ -35,11 +35,12 @@ def regions(gray: np.ndarray, model: Path | None) -> list[dict]:
         return prompts(gray)
     from .ocr import read_line, stretch
 
-    boxes = prompts(stretch(gray))
+    boxes = prompts(stretch(gray), min_aspect=1.5)
     # 只输出白名单建议，不记录其他识别内容，不改变交互或真值。
     for box in boxes[:3]:
         x, y, w, h = box["box"]
-        line = gray[max(0, y - 4) : y + h + 4, max(0, x - h) : x + w + h]
+        margin = max(4, h // 3)
+        line = gray[max(0, y - margin) : y + h + margin, max(0, x - h) : x + w + h]
         reading = read_line(line, model)
         box["ocr_suggestion"] = reading.text if reading.candidate else ""
         box["ocr_confidence"] = reading.confidence

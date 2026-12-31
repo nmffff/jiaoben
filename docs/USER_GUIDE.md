@@ -41,3 +41,12 @@ diagnostics.integrity 中 consistent 表示已读帧与现有声明吻合，susp
 ```
 
 查看 ocr-*/ocr.json。candidate 仅表示整行匹配「打开」「调查」「交互」且各词分数均至少 85。文本仍需人核查，不会触发任何动作。返回码 2 表示缺依赖、超时或格式异常。不要提供私人账号、聊天或敏感内容截图。模型与引擎不在内部包中。
+
+## 授权清单可选中文复核
+安装上述本机依赖后，可对已获许可的清单运行
+
+```powershell
+.\GameVisionAgent.exe --review .\datasets\manifest.json --tessdata .\tessdata --out .\runs
+```
+
+不传 --tessdata 时只定位区域。启用后每标注帧至多识别三个区域，每次超时 8 秒。查看 report.json 的 regions 中的 ocr_suggestion 与 ocr_confidence。空建议表示拒识，缺字段表示未运行。框可能截断长句，必须对照完整原帧复核。建议不会写入真值、改变 interaction 或触发操作。

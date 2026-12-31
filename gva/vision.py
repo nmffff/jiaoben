@@ -1,5 +1,6 @@
 """仅做离线证据提取，不发送操作。所有坐标为像素。"""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from math import atan2, degrees, hypot
@@ -243,8 +244,14 @@ def _visible(patch: np.ndarray, reference: np.ndarray) -> float:
 
 @lru_cache(maxsize=4)
 def _bank(data: bytes, shape: tuple, dtype: np.dtype) -> list:
-    icon = np.frombuffer(data, dtype=dtype).reshape(shape)
-    bank = []
+    return list(
+        _scales(np.frombuffer(data, dtype=dtype).reshape(shape), shape_limit=None)
+    )
+
+
+def _scales(
+    icon: np.ndarray, shape_limit: tuple | None
+) -> Iterator[tuple[float, list[np.ndarray]]]:
     for scale in (
         0.42,
         0.45,
@@ -274,6 +281,8 @@ def _bank(data: bytes, shape: tuple, dtype: np.dtype) -> list:
     ):
         template = cv2.resize(icon, None, fx=scale, fy=scale)
         h, w = template.shape
+        if shape_limit and (h > shape_limit[0] or w > shape_limit[1]):
+            break
         models = []
         for angle in range(-54, 55, 6):
             models.append(
@@ -284,8 +293,7 @@ def _bank(data: bytes, shape: tuple, dtype: np.dtype) -> list:
                     borderMode=cv2.BORDER_REPLICATE,
                 )
             )
-        bank.append((scale, models))
-    return bank
+        yield scale, models
 
 
 def detect(
@@ -297,10 +305,13 @@ def detect(
     hits = []
     partial = []
     tiny = []
-    key = (icon.tobytes(), icon.shape, icon.dtype)
-    # 大模板不进常驻缓存，限制跨帧保留量。
-    build = _bank if icon.nbytes <= 4096 else _bank.__wrapped__
-    for scale, models in build(*key):
+    # 超过缓存预算的模板按尺度生成，不常驻全套旋转副本。
+    bank = (
+        _bank(icon.tobytes(), icon.shape, icon.dtype)
+        if icon.nbytes <= 4096
+        else _scales(icon, image.shape)
+    )
+    for scale, models in bank:
         h, w = models[0].shape
         if h > image.shape[0] or w > image.shape[1]:
             continue
@@ -333,8 +344,8 @@ def detect(
                         hits.append(Detection(center, (w, h), peak))
                     elif scale <= 0.70 and peak >= 0.65:
                         tiny.append((peak, center, scale, angle))
-                    elif min(h, w) >= 15 and abs(angle) <= 24:
-                        partial.append((peak, x, y, rotated))
+                    elif min(h, w) >= 15 and abs(angle) <= 24 and h * w <= 16384:
+                        partial.append((peak, x, y, rotated, scale, angle))
     # 小目标在同一个取整尺寸内仍有多个采样相位。只对局部候选加密，不改变接受阈值。
     for _, (cx, cy), base, angle in sorted(tiny, reverse=True)[:32]:
         if any(
@@ -364,7 +375,8 @@ def detect(
                         Detection((x + dx + w // 2, y + dy + h // 2), (w, h), score)
                     )
     # 先处理强命中。只在尚无可靠解释的位置复核可见区域。
-    for peak, x, y, rotated in sorted(partial, key=lambda p: -p[0])[:256]:
+    remaining = 6
+    for peak, x, y, rotated, scale, angle in sorted(partial, key=lambda p: -p[0])[:256]:
         h, w = rotated.shape
         center = (x + w // 2, y + h // 2)
         if any(
@@ -372,7 +384,30 @@ def detect(
             for k in hits
         ):
             continue
-        visible = _visible(image[y : y + h, x : x + w], rotated)
+        patch = image[y : y + h, x : x + w]
+        visible = _visible(patch, rotated)
+        # 仅对可见区域具有一定一致性的候选细化采样，重新计算整体和局部分数。
+        if remaining and 0.73 <= visible < 0.89:
+            remaining -= 1
+            for delta in (-0.02, -0.01, 0, 0.01, 0.02):
+                test = cv2.resize(icon, None, fx=scale + delta, fy=scale + delta)
+                th, tw = test.shape
+                for turn in (angle - 2, angle, angle + 2):
+                    matrix = cv2.getRotationMatrix2D((tw / 2, th / 2), turn, 1)
+                    matrix[:, 2] += [(w - tw) / 2, (h - th) / 2]
+                    refined = cv2.warpAffine(
+                        test, matrix, (w, h), borderMode=cv2.BORDER_REPLICATE
+                    )
+                    full = float(
+                        cv2.matchTemplate(patch, refined, cv2.TM_CCOEFF_NORMED)[0, 0]
+                    )
+                    if full >= 0.49:
+                        local = _visible(patch, refined)
+                        if (
+                            local >= 0.89
+                            and local * 0.9 + full * 0.1 > visible * 0.9 + peak * 0.1
+                        ):
+                            visible, peak = local, full
         score = 0.9 * visible + 0.1 * peak
         if visible >= 0.89 and score >= threshold:
             hits.append(Detection(center, (w, h), score))
@@ -408,7 +443,10 @@ def classify_icons(
 
 
 def prompts(
-    gray: np.ndarray, ocr: Callable[[np.ndarray], str] | None = None
+    gray: np.ndarray,
+    ocr: Callable[[np.ndarray], str] | None = None,
+    *,
+    min_aspect: float = 2.0,
 ) -> list[dict]:
     """仅给出文字区域和可选本地 OCR 候选，不能充当交互成功反馈。"""
     edges = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
@@ -419,7 +457,7 @@ def prompts(
     results = []
     for contour in sorted(boxes, key=cv2.contourArea, reverse=True):
         x, y, w, h = cv2.boundingRect(contour)
-        if 8 <= h <= 80 and w >= 2 * h:
+        if 8 <= h <= 80 and w >= min_aspect * h:
             text = ocr(gray[y : y + h, x : x + w]) if ocr else ""
             results.append(
                 dict(

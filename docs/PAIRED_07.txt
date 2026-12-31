@@ -1,0 +1,19 @@
+covered 740.1 433.4
+covered 768.0 887.3
+covered 739.1 501.5
+small 937.9 354.7
+small 542.0 482.9
+small 637.3 415.6
+angle 903.2 417.6
+angle 1024.5 730.2
+angle 1471.4 662.4
+near 811.8 806.7
+near 611.1 763.4
+near 629.7 671.8
+overlap 659.4 901.6
+overlap 582.7 707.1
+overlap 818.8 874.7
+negative 410.5 121.5
+negative 789.2 397.4
+negative 423.9 170.7
+[739.6  581.95]
