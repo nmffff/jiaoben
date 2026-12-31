@@ -10,6 +10,16 @@ from pathlib import Path
 def audit(root: Path) -> dict:
     modules = {}
     dlls = {}
+    dependencies = {}
+    for dll in root.glob("*.dll"):
+        imports = (
+            dll.with_suffix(".dll.imports").read_text(encoding="ascii").splitlines()
+        )
+        if any("x264" in dep.lower() or "x265" in dep.lower() for dep in imports):
+            raise ValueError("禁止依赖受限编码器")
+        dependencies[dll.name] = dict(
+            imports=imports, sha256=hashlib.sha256(dll.read_bytes()).hexdigest()
+        )
     with os.add_dll_directory(str(root)):
         for name in ("avutil", "avcodec", "avformat"):
             (path,) = root.glob(name + "-*.dll")
@@ -45,7 +55,7 @@ def audit(root: Path) -> dict:
         while ptr := iterate(ctypes.byref(cursor)):
             name = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_char_p))[0].decode()
             (encoders if is_encoder(ptr) else decoders).append(name)
-        if sorted(encoders) != ["mjpeg", "mpeg4"] or not {
+        if sorted(encoders) != ["mjpeg"] or not {
             "mjpeg",
             "mpeg4",
             "h264",
@@ -54,7 +64,11 @@ def audit(root: Path) -> dict:
         }.issubset(decoders):
             raise ValueError((encoders, decoders))
     return dict(
-        modules=modules, encoders=encoders, decoders=decoders, release_approved=False
+        dependencies=dependencies,
+        modules=modules,
+        encoders=encoders,
+        decoders=decoders,
+        release_approved=False,
     )
 
 

@@ -14,9 +14,23 @@ cd FFmpeg-n8.0.1
     --disable-network --disable-programs --disable-doc --disable-x86asm \
     --disable-static --enable-shared --disable-debug --disable-everything \
     --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
-    --enable-decoder=mjpeg,mpeg4,h264,hevc,vp9 --enable-encoder=mjpeg,mpeg4 \
+    --enable-decoder=mjpeg,mpeg4,h264,hevc,vp9 --enable-encoder=mjpeg \
     --enable-parser=mjpeg,mpeg4video,h264,hevc,vp9 --enable-demuxer=avi,mov,matroska \
     --enable-muxer=avi,mp4,matroska --enable-protocol=file --extra-cflags=-O1
 make -j4
 mkdir "$GITHUB_WORKSPACE/mini"
 cp libav{codec,format,util}/*.dll "$GITHUB_WORKSPACE/mini/"
+# 只从当前工具链复制实际依赖的运行库，并记录全部 PE 导入。
+cd "$GITHUB_WORKSPACE/mini"
+for pass in 1 2 3; do
+    for dll in *.dll; do
+        objdump -p "$dll" | awk '/DLL Name:/ {print $3}' > "$dll.imports"
+        while read -r dep; do
+            case "$dep" in
+                libwinpthread-1.dll|libgcc_s_seh-1.dll|libstdc++-6.dll)
+                    test -f "$dep" || cp "/mingw64/bin/$dep" . ;;
+            esac
+        done < "$dll.imports"
+    done
+done
+cat *.imports
