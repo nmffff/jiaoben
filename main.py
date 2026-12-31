@@ -26,6 +26,10 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--gui-smoke", action="store_true")
     mode.add_argument("--simulate", action="store_true")
+    mode.add_argument("--review", type=Path, help="只读复核本地授权清单与视频")
+    mode.add_argument(
+        "--evaluate", action="store_true", help="运行独立合成地图留出评估"
+    )
     mode.add_argument("--analyze", nargs="+", type=Path)
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
@@ -33,6 +37,33 @@ def main():
         from gva.gui import smoke
 
         return smoke(args.out)
+    if args.review or args.evaluate:
+        args.out.mkdir(parents=True, exist_ok=True)
+        folder = Path(
+            mkdtemp(prefix="review-" if args.review else "synthetic-", dir=args.out)
+        )
+        try:
+            if args.review:
+                from gva.review import review
+
+                manifest = json.loads(args.review.read_text(encoding="utf8"))
+                report = review(args.review.parent, manifest)
+            else:
+                from scripts.evaluate_holdout import evaluate
+
+                cv2.setNumThreads(1)
+                report = evaluate()
+            status = 1 if report.get("needs_review") else 0
+        except (OSError, ValueError, cv2.error) as exc:
+            report = {"error": type(exc).__name__}
+            if isinstance(exc, ValueError) and str(exc).startswith("数据准入失败"):
+                report["detail"] = str(exc)
+            status = 2
+        (folder / "report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
+        )
+        print(folder)
+        return status
     if args.analyze:
         args.out.mkdir(parents=True, exist_ok=True)
         folder = Path(mkdtemp(prefix="batch-", dir=args.out))

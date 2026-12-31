@@ -105,3 +105,23 @@ def test_review_and_import(tmp_path, manifest):
     labels[1]["ms"] = 120
     with pytest.raises(ValueError, match="未对齐"):
         review(tmp_path, manifest)
+
+
+def test_review_cli(tmp_path, monkeypatch, manifest):
+    import json
+    import sys
+
+    from main import main
+
+    manifest["sources"][0]["approved"] = False
+    p = tmp_path / "授权.json"
+    p.write_text(json.dumps(manifest), encoding="utf8")
+    monkeypatch.setattr(
+        sys, "argv", ["main", "--review", str(p), "--out", str(tmp_path)]
+    )
+    assert main() == 2
+    report = json.loads(
+        next(tmp_path.glob("review-*/report.json")).read_text(encoding="utf8")
+    )
+    assert "用途" in report["detail"]
+    assert "example.invalid" not in str(report)
