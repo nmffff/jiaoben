@@ -72,3 +72,6 @@ python main.py --score datasets/manifest.json predictions.json --out runs
 在有权读取标注的审核端执行 `python main.py --blind-tasks datasets/manifest.json --out runs`。Windows 目录包可将 python main.py 换成 GameVisionAgent.exe。返回 0 后，blind-*/tasks.json 是按来源、摘要、时间排序的留出数组，每项只有 source_id、media_sha256、ms。审核失败返回 2，不产生可用任务。
 
 事先使用不含地图、楼层或个人信息的中性 source_id。仅向有权限的独立预测环境提供 tasks.json 和已许可的无标注媒体。按 SHA-256 匹配媒体，按毫秒定位对应帧。不要开放原清单、文件名提示、审核报告或答案目录。预测端给每条任务添加 pose 和 chests，按上一节约定冻结数组，再由审核端执行 --score。导出不会复制媒体或创建系统访问隔离，无法证明外部模型历史上从未接触真值。
+
+## 评分比率
+--score 保留 total 与 sources 原始计数。metrics.total 按合并计数计算，metrics.sources 按来源计算。coverage 为非拒识帧占全部帧比例，false_accept_rate 为错层或位置超差帧占全部帧比例，error_among_accepted 为这些错误占非拒识帧比例。目标 precision = TP/(TP+FP)，recall = TP/(TP+FN)，f1 = 2TP/(2TP+FP+FN)。分母为零时输出 JSON null。

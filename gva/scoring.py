@@ -129,6 +129,9 @@ def score(manifest: Path, predictions: Path) -> dict:
         predictions_sha256=hashlib.sha256(raw).hexdigest(),
         total=total,
         sources=groups,
+        metrics=dict(
+            total=metrics(total), sources={key: metrics(c) for key, c in groups.items()}
+        ),
     )
 
 
@@ -147,4 +150,23 @@ def blind_tasks(manifest: Path) -> list[dict]:
     require(bool(tasks), "留出任务为空")
     return sorted(
         tasks, key=lambda row: (row["source_id"], row["media_sha256"], row["ms"])
+    )
+
+
+def metrics(c: Counter) -> dict[str, float | None]:
+    """按原始计数计算比率，分母为空时保留缺失值。"""
+
+    def ratio(n: int, d: int) -> float | None:
+        return n / d if d else None
+
+    accepted = c["frames"] - c["rejected"]
+    errors = c["wrong_area"] + c["wrong_position"]
+    tp, fp, fn = c["tp"], c["fp"], c["fn"]
+    return dict(
+        coverage=ratio(accepted, c["frames"]),
+        false_accept_rate=ratio(errors, c["frames"]),
+        error_among_accepted=ratio(errors, accepted),
+        precision=ratio(tp, tp + fp),
+        recall=ratio(tp, tp + fn),
+        f1=ratio(2 * tp, 2 * tp + fp + fn),
     )

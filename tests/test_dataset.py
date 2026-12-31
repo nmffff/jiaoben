@@ -200,6 +200,15 @@ def test_independent_score(tmp_path, manifest, monkeypatch):
         for task, row in zip(tasks, rows, strict=True)
     ]
     report = run(predictions[::-1], 0)
+    rates = dict(
+        coverage=0.75,
+        false_accept_rate=0.5,
+        error_among_accepted=2 / 3,
+        precision=0.25,
+        recall=0.25,
+        f1=0.25,
+    )
+    assert report["metrics"] == dict(total=rates, sources={"1": rates})
     assert report["sources"] == {
         "1": dict(
             frames=4,
@@ -232,3 +241,21 @@ def test_independent_score(tmp_path, manifest, monkeypatch):
     r["frames"].pop()
     r["frames"][0].pop("position")
     run(rows)
+
+
+def test_metric_denominators():
+    from collections import Counter
+
+    from gva.scoring import metrics
+
+    assert all(v is None for v in metrics(Counter()).values())
+    assert metrics(Counter(frames=2, rejected=2, fn=1)) == dict(
+        coverage=0,
+        false_accept_rate=0,
+        error_among_accepted=None,
+        precision=None,
+        recall=0,
+        f1=0,
+    )
+    assert metrics(Counter(fp=2))["recall"] is None
+    assert metrics(Counter(tp=2, fp=1, fn=3))["f1"] == 0.5

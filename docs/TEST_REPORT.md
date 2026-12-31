@@ -137,3 +137,4 @@ b6b3d1b 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 共 114 项通过�
 
 ## 0.7.2 留出索引
 b73580d 本地 ruff check、数据集 15 项、全量 python -m pytest -q 115 项通过（25.04 秒）。test_independent_score 经 --blind-tasks 导出原创 MJPEG 留出源四条任务，逐项严格比较三个字段，排除训练源、标注及路径。回填预设预测并乱序提交 --score 得到预期计数。冲突标注返回 2 且无 tasks.json。未检验真实游戏录屏或外部模型训练历史。
+0.7.3 本地 ruff check 和 tests/test_dataset.py 16 项通过。原创四帧预设预测覆盖率 0.75，错误接受占全部帧 0.5，占接受帧 2/3，目标 precision、recall、F1 各 0.25。另测空计数、全部拒绝、无预测和无真值目标。未验证真实录屏或实机。
