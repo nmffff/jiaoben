@@ -10,6 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .continuity import Evidence, recover
 from .dataset import require
 from .decoder import Diagnostics
 from .review import annotated, regions
@@ -139,7 +140,9 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
     for digest, requests in grouped.items():
         path = root / (digest + ".video")
         _verify(path, digest)
-        for task, _, frame in annotated(path, requests, Diagnostics()):
+        stats = Diagnostics()
+        previous = None
+        for task, _, frame in annotated(path, requests, stats):
             view = View.parse(frame.shape[1], frame.shape[0], spec.get("views"))
             gray = view.crop(frame)
             match = atlas.search(gray)
@@ -155,7 +158,21 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
                     status = "accepted"
                     if view.anchor and match.area in transforms:
                         plane = (transforms[match.area] @ [*position, 1]).tolist()
-            hits = classify_icons(gray, icons)
+            direct = classify_icons(gray, icons)
+            current = (
+                Evidence(stats.decoded, task["ms"], view, match, gray, direct, [])
+                if pose
+                else None
+            )
+            prior = (
+                previous if current and previous and current.follows(previous) else None
+            )
+            recovered = recover(prior, current) if prior else []
+            hits = direct + recovered
+            text = regions(gray, model, prior.text if prior else None) if model else []
+            if current:
+                current.text = text
+            previous = current
             chests = [view.screen(hit.center) for _, hit in hits]
             require(len(chests) <= 256, "目标超限")
             rows.append(dict(task, pose=pose, chests=chests))
@@ -170,7 +187,8 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
                     anchor=view.anchor,
                     plane_xy=plane,
                     icon_scores=[hit.score for _, hit in hits],
-                    ocr=regions(gray, model) if model else [],
+                    temporal_count=len(recovered),
+                    ocr=text,
                 )
             )
             remaining -= len(

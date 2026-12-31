@@ -30,7 +30,9 @@ def annotated(
     )
 
 
-def regions(gray: np.ndarray, model: Path | None) -> list[dict]:
+def regions(
+    gray: np.ndarray, model: Path | None, prior: list[dict] | None = None
+) -> list[dict]:
     if model is None:
         return prompts(gray)
     from .ocr import read_line, stretch
@@ -44,6 +46,31 @@ def regions(gray: np.ndarray, model: Path | None) -> list[dict]:
         reading = read_line(line, model)
         box["ocr_suggestion"] = reading.text if reading.candidate else ""
         box["ocr_confidence"] = reading.confidence
+    if prior:
+        for old in prior[:3]:
+            word = old.get("ocr_suggestion")
+            if (
+                not word
+                or old.get("temporal")
+                or any(b.get("ocr_suggestion") for b in boxes)
+            ):
+                continue
+            x, y, w, h = old["box"]
+            # 上一帧只提供区域和核对词，重新识别当前帧并包含整行上下文。
+            line = gray[max(0, y - h // 2) : y + h + h // 2, max(0, x - h) : x + w + h]
+            reading = read_line(line, model)
+            if reading.candidate and reading.text == word:
+                boxes.append(
+                    dict(
+                        box=old["box"],
+                        text="",
+                        interaction=False,
+                        temporal=True,
+                        ocr_suggestion=word,
+                        ocr_confidence=reading.confidence,
+                    )
+                )
+                break
     return boxes
 
 

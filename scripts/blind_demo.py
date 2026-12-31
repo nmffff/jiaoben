@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import sys
 from pathlib import Path
 
 import cv2
@@ -11,7 +10,13 @@ import numpy as np
 from scripts.evaluate_holdout import symbol, texture
 
 
-def make(root: Path, font_path: str | None = None, *, wide: bool = False) -> Path:
+def make(
+    root: Path,
+    font_path: str | None = None,
+    *,
+    wide: bool = False,
+    series: int | None = None,
+) -> Path:
     audit = root / "audit"
     inbox = root / "inbox"
     audit.mkdir(parents=True)
@@ -23,11 +28,12 @@ def make(root: Path, font_path: str | None = None, *, wide: bool = False) -> Pat
         (inbox / (digest + ".png")).write_bytes(raw)
         return digest
 
+    seed = 70105 if series is None else series
     views = {}
     refs = []
     sources = []
     for i in range(4):
-        rng = np.random.default_rng(70105 + i)
+        rng = np.random.default_rng(seed + i)
         image = texture(rng)
         name, floor = f"scene-{i // 2}", str(i % 2)
         if i in (1, 2):
@@ -45,33 +51,46 @@ def make(root: Path, font_path: str | None = None, *, wide: bool = False) -> Pat
                 size=[160, 112],
                 anchor=[0.625, 0.375],
             )
+        if series is not None and not wide:
+            size = (400, 240)
+            views["400x240"] = dict(
+                roi=[80, 64, 160, 112], size=[160, 112], anchor=None
+            )
         writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, size)
         if not writer.isOpened():
             raise OSError("MJPEG")
         labels = []
-        for j in range(3):
+        for j in range(3 if series is None else 7):
             x, y = 40 + 70 * j, 60 + 20 * i
+            if series is not None:
+                x = 40 if j < 6 else 240
             crop = image[y : y + 112, x : x + 160].copy()
             targets = []
-            if j != 1:
+            if j != 1 if series is None else j not in (4, 6):
                 icon = symbol()
-                if j == 2:
+                if j == 2 or (series is not None and j == 1):
                     icon[:, 8:] = crop[24:48, 38:62]
                 crop[24:48, 30:62] = icon
                 targets = [[46 / 160, 36 / 112]]
-            if font_path and j == 1:
+            if font_path and (j == 1 or series is not None):
                 from PIL import Image, ImageDraw, ImageFont
 
                 line = Image.new("L", (160, 62), 240)
                 ImageDraw.Draw(line).text(
                     (80, 31),
-                    ("确认", "打开", "打开商店", "调查")[i],
+                    ("确认", "打开", "打开商店", "调查")[i]
+                    if series is None
+                    else ("调查", "调查", "调查", "调查", "打开商店", "调查", "确认")[
+                        j
+                    ],
                     font=ImageFont.truetype(font_path, 26),
                     anchor="mm",
                     fill=20,
                 )
+                if series is not None and j == 1:
+                    line = line.point(lambda x: 100 + x * 0.18)
                 crop[50:] = np.asarray(line)
-            if wide:
+            if wide or series is not None:
                 canvas = cv2.resize(texture(rng), size)
                 canvas[-40:-16, -60:-28] = symbol()
                 canvas[64 : 64 + 112 * factor, 80 : 80 + 160 * factor] = cv2.resize(
@@ -99,7 +118,7 @@ def make(root: Path, font_path: str | None = None, *, wide: bool = False) -> Pat
         if i:
             (inbox / (digest + ".video")).write_bytes(media)
         proof = audit / f"origin{i}.txt"
-        proof.write_text(f"synthetic seed {70105 + i}", encoding="utf8")
+        proof.write_text(f"synthetic seed {seed + i}", encoding="utf8")
         sources.append(
             dict(
                 source_id=f"s{i}",
@@ -130,7 +149,7 @@ def make(root: Path, font_path: str | None = None, *, wide: bool = False) -> Pat
                 approved=True,
                 maps=refs,
                 templates=[png(symbol())],
-                **({"views": views} if wide else {}),
+                **({"views": views} if views else {}),
             )
         ),
         encoding="utf8",
@@ -148,12 +167,18 @@ def bind(inbox: Path, tasks: Path) -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
     from gva.scoring import blind_tasks
 
-    base = Path(sys.argv[1])
-    approved = make(
-        base, *[x for x in sys.argv[2:] if x != "--wide"], wide="--wide" in sys.argv[2:]
-    )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("base", type=Path)
+    parser.add_argument("font", nargs="?")
+    parser.add_argument("--series", type=int)
+    parser.add_argument("--wide", action="store_true")
+    args = parser.parse_args()
+    base = args.base
+    approved = make(base, args.font, wide=args.wide, series=args.series)
     tasks = base / "audit/tasks.json"
     tasks.write_text(json.dumps(blind_tasks(approved)), encoding="utf8")
     bind(base / "inbox", tasks)
