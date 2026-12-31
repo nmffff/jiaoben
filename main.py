@@ -34,8 +34,39 @@ def main():
         "--evaluate", action="store_true", help="运行独立合成地图留出评估"
     )
     mode.add_argument("--analyze", nargs="+", type=Path)
+    mode.add_argument("--ocr-line", type=Path, help="识别已授权单行中文图片")
+    p.add_argument("--tessdata", type=Path)
     p.add_argument("--out", type=Path, default=output())
     args = p.parse_args()
+    if args.ocr_line:
+        import subprocess
+        from dataclasses import asdict
+
+        import numpy as np
+
+        from gva.ocr import read_line
+
+        if not args.tessdata:
+            p.error("--ocr-line 需要 --tessdata")
+        args.out.mkdir(parents=True, exist_ok=True)
+        folder = Path(mkdtemp(prefix="ocr-", dir=args.out))
+        try:
+            from PIL import Image
+
+            with Image.open(args.ocr_line) as source:
+                if source.width * source.height > 4096 * 2160:
+                    raise ValueError("图片超过预算")
+                reading = read_line(np.asarray(source.convert("L")), args.tessdata)
+            result = asdict(reading)
+            status = 0
+        except (OSError, ValueError, subprocess.SubprocessError, cv2.error) as exc:
+            result = {"error": type(exc).__name__}
+            status = 2
+        (folder / "ocr.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8"
+        )
+        print(folder)
+        return status
     if args.codec_probe:
         import sys
 
