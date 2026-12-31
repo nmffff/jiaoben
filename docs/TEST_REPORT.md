@@ -111,3 +111,23 @@ python -m scripts.bench_file long.mp4 runs/long
 方盒和菱形各 83 正确、1 漏检，互相错分 0。正确中心偏差 P95 为 1 像素。双类别每张中位 853.33 ms，P95 为 1491.26 ms，云端双核并行运行其他回归，非实时性能。留出图像未用于选择阈值，但形状来自同一组原始模板。真实纹理、复杂动态遮挡和游戏图标仍未验证。
 
 默认环境与隔离编解码环境分别运行 QT_QPA_PLATFORM=offscreen python -m pytest -q，b3c5332 各 107 通过，0 失败和跳过，33.26 秒和 43.72 秒。Windows 迁移测试仅针对同版动态库，未验证另一套 Windows 构建或真实桌面。
+
+## 0.7 离线复测
+
+图标实验使用 Debian x64、Python 3.12、OpenCV 单线程，两个原创类别，112×152 灰度图。执行 python -m scripts.icon_trials SEED 24。不同轮次有 CPU 争用，绝对耗时不能推算实时帧率。
+
+|提交和种子|TP/FP/FN|中位 ms|P95 ms|原始记录|
+|---|---|---:|---:|---|
+|14ca0b7 冻结 960013|166/0/2|452|1133|BASE_07.json|
+|86596c5 同冻结|166/0/2|445|1276|ICONS_07.json|
+|86596c5 独立 7824391|166/0/2|427|880|NEW_07.json|
+|局部细化后 同冻结|166/0/2|314|662|FINAL_ICONS_07.json|
+|局部细化后 新留出 9341767|167/0/1|363|981|FINAL_NEW_07.json|
+
+所有组中心误差 P95 为 1 像素，无错类。冻结集半遮挡及重叠各漏一个。7824391 重叠漏两个。9341767 半遮挡漏一个。未根据新留出调整检测参数。旧 853 ms 为历史运行。PAIRED_07.txt 取冻结各组前 3 张，交替先后调用 14ca0b7 和细化实现，列为组别、旧毫秒、新毫秒。中位 740→582 ms，近邻和重叠部分变慢。全图搜索由每模板 475 次降至 175 次，局部复核另计。没有实时保证。
+
+中文复核用本机 Tesseract 及原有 chi_sim 模型，执行 python -m scripts.ocr_trials /tmp /usr/share/fonts/opentype/noto/Noto{SansCJK-Regular,SerifCJK-Bold}.ttc --faint。36 张含灰度差 22 及噪声的原创行，逐字正确 13→31，正例接受 0→4/6，30 个负例均未触发，见 OCR_FAINT_07.json。去掉 --faint 后原 24 张仍为 21 正确、4 接受、零误接受。实际 --review --tessdata 读取两段自制 MJPEG 清单，正例“打开”得到建议，“打开商店”拒绝。单行指标不包含区域定位。
+
+Linux 隔离 PyAV 17.1.0 / FFmpeg 8.1.1 通过 tests/test_bframes.py 两项。Windows CI 对默认与替代包分别生成并解码合成视频，校验加载路径与清单，比较版本及实载 avcodec SHA-256。仅验证独立重建，未证明原位跨版本替换或再分发许可。真实录屏、游戏控制和物理多屏均未验证。
+
+b6b3d1b 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 共 114 项通过，34.40 秒。ruff check 通过。main.py --simulate 确认 3 个网格目标，--gui-smoke 离屏运行。python -m scripts.oblique 在细化前后均为斜向遮挡 24/24，错位内纹 0 误报、两楼层拼接 0/24 接受，见 OBLIQUE_07.json。样本量有限，不能保证开放场景零误识。
