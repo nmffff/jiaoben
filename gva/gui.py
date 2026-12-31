@@ -43,11 +43,16 @@ class Worker(QThread):
                 r = analyze(path, self.folder, self.size, self.cancel.is_set)
                 if r["exported"]:
                     self.exported.emit(str(self.folder / "route.json"))
+                d = r["diagnostics"]
                 self.done.emit(
-                    f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
+                    f"时间戳修正 {d['missing'] + d['repeated'] + d['backward']} · 未保存缩略图 {r['skipped_images']} · "
+                    + ("时长异常 · " if d["duration_warning"] else "")
+                    + f"共 {r['frames']} 帧 · 切镜 {r['cuts']} · 路线{'已导出' if r['exported'] else '未确认'} · {self.folder}"
                 )
         except InterruptedError:
             self.done.emit("分析停止")
+        except ValueError as exc:
+            self.done.emit(f"分析失败 · {exc}")
         except Exception as e:
             self.done.emit(f"分析失败 {type(e).__name__}，请检查格式、网络及文件权限")
 

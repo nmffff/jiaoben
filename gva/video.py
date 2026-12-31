@@ -1,13 +1,15 @@
 import json
-import math
-import time
+import shutil
+from dataclasses import asdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
 import cv2
 
 from .core import Route, observe
+from .decoder import Diagnostics, check, replay
 from .motion import extract, register
 
 
@@ -22,84 +24,25 @@ def download(url: str, folder: Path, cancel=lambda: False) -> Path:
     if u.scheme != "https" or not u.hostname or u.username is not None:
         raise ValueError("仅接受 HTTPS 视频直链")
     path = folder / "input.mp4"
-    with build_opener(Direct).open(url, timeout=15) as response, path.open("xb") as out:
-        while data := response.read(1024 * 1024):
+    check(cancel)
+    with build_opener(Direct).open(url, timeout=4) as response, path.open("xb") as out:
+        while True:
+            check(cancel)
+            data = response.read1(64 * 1024)
+            if not data:
+                break
             if cancel():
                 raise InterruptedError
             if out.tell() + len(data) > 512 * 1024**2:
                 raise ValueError("视频超过 512 MiB")
+            reserve(folder, len(data))
             out.write(data)
     return path
 
 
-def replay(
-    path: Path,
-    start: float = 0,
-    speed: float = 0,
-    loops: int = 1,
-    limit: int | None = None,
-    cancel=lambda: False,
-):
-    if (
-        not math.isfinite(start + speed)
-        or start < 0
-        or speed < 0
-        or loops < 1
-        or (limit is not None and limit < 1)
-    ):
-        raise ValueError("回放参数错误")
-    with path.open("rb") as f:
-        header = f.read(12)
-    if (
-        header[4:8] != b"ftyp"
-        and header[8:12] != b"AVI "
-        and not header.startswith(b"\x1aE\xdf\xa3")
-    ):
-        raise ValueError("仅支持 MP4、MOV、AVI、MKV 容器")
-    for _ in range(loops):
-        cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
-        try:
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            if not cap.isOpened() or not math.isfinite(fps) or fps <= 0:
-                raise ValueError("解码失败")
-            expected = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-            previous = base = clock = None
-            decoded = sent = 0
-            # 从头按显示时间戳筛选。按平均帧率跳帧会错过变帧率录屏中的停顿。
-            while limit is None or sent < limit:
-                if cancel():
-                    raise InterruptedError("已停止")
-                ok, img = cap.read()
-                if not ok:
-                    if expected > decoded + 0.5:
-                        raise ValueError(
-                            f"解码提前结束，读到 {decoded} 帧，容器报告 {expected:g} 帧"
-                        )
-                    if not sent:
-                        raise ValueError("指定位置无可读帧")
-                    break
-                stamp = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
-                if (
-                    not math.isfinite(stamp)
-                    or stamp < 0
-                    or (previous is not None and stamp <= previous)
-                ):
-                    stamp = 0 if previous is None else previous + 1 / fps
-                previous = stamp
-                decoded += 1
-                if stamp + 1e-8 < start:
-                    continue
-                if base is None:
-                    base = stamp
-                    clock = time.monotonic()
-                if speed:
-                    time.sleep(
-                        max(0, clock + (stamp - base) / speed - time.monotonic())
-                    )
-                yield stamp, img
-                sent += 1
-        finally:
-            cap.release()
+def reserve(folder: Path, amount: int) -> None:
+    if shutil.disk_usage(folder).free < amount + 128 * 1024**2:
+        raise ValueError("磁盘剩余空间不足，需保留 128 MiB")
 
 
 def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dict:
@@ -108,6 +51,23 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
         (folder / f).exists() for f in ("analysis.json", "route.json")
     ):
         raise FileExistsError("输出目录已有分析结果，请使用新目录")
+    check(cancel)
+    with TemporaryDirectory(dir=folder) as tmp:
+        staging = Path(tmp)
+        result = _analyze(path, staging, size, cancel)
+        check(cancel)
+        for item in sorted(staging.iterdir(), key=lambda p: p.name == "analysis.json"):
+            item.rename(folder / item.name)
+        return result
+
+
+MAX_IMAGES = 256 * 1024**2
+MAX_RECORDS = 100_000
+
+
+def _analyze(path, folder, size, cancel):
+    stats = Diagnostics()
+    stored = 0
     prev = key = initial = None
     features = None
     events = []
@@ -117,9 +77,11 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
     segment = 0
     valid = True
     count = 0
-    for t, img in replay(path, cancel=cancel):
+    for t, img in replay(path, cancel=cancel, diagnostics=stats):
         if cancel():
             raise InterruptedError("已停止")
+        if len(events) + len(trajectory) >= MAX_RECORDS:
+            raise ValueError("分析记录超过预算，请分段处理")
         count += 1
         gray = cv2.cvtColor(cv2.resize(img, (96, 54)), cv2.COLOR_BGR2GRAY)
 
@@ -130,8 +92,14 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
         segment += int(cut)
         if key is None or cut or change(key) > 2:
             file = f"frame-{count:06}.jpg"
-            if len(events) < 500:
-                (folder / file).write_bytes(cv2.imencode(".jpg", img)[1].tobytes())
+            if len(events) < 500 and stored < MAX_IMAGES:
+                encoded = cv2.imencode(".jpg", img)[1]
+                if stored + encoded.nbytes <= MAX_IMAGES:
+                    reserve(folder, encoded.nbytes)
+                    (folder / file).write_bytes(encoded.tobytes())
+                    stored += encoded.nbytes
+                else:
+                    file = None
             else:
                 file = None
             current = extract(img)
@@ -170,17 +138,23 @@ def analyze(path: Path, folder: Path, size=(10, 6), cancel=lambda: False) -> dic
             targets.append(p)
         seen.update(view.opened)
     # 不连续或未知画面仅保留分析结果，禁止拼接成可信路线。
-    exported = bool(valid and targets and not segment)
+    check(cancel)
+    exported = bool(not stats.duration_warning and valid and targets and not segment)
     if exported:
         Route(size, initial.pos, initial.walls, targets).export(folder / "route.json")
     report = dict(
         frames=count,
+        diagnostics=asdict(stats),
+        image_bytes=stored,
+        skipped_images=sum(e["file"] is None for e in events),
         keyframes=events,
         cuts=segment,
         trajectory=trajectory,
         exported=exported,
     )
-    (folder / "analysis.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+    payload = json.dumps(report, ensure_ascii=False).encode()
+    reserve(folder, len(payload))
+    (folder / "analysis.json").write_bytes(payload)
     return report
 
 

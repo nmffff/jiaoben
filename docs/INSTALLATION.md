@@ -11,4 +11,4 @@ py -3.12 -m venv .venv
 .venv\Scripts\python scripts/notices.py dist/GameVisionAgent
 ```
 
-输出为 dist/GameVisionAgent。Linux 使用 python3 -m venv .venv 和 source .venv/bin/activate，随后执行 README 步骤。云端已配 /workspace/gva-venv。无显示器时只运行模拟和测试。CI 见 .github/workflows/offline.yml。固定主要依赖版本，未锁传递依赖，不保证二进制逐字节相同。
+输出为 dist/GameVisionAgent。Linux 使用 python3 -m venv .venv 和 source .venv/bin/activate，随后执行 README 步骤。云端已配 /workspace/gva-env。无显示器时只运行模拟和测试。CI 见 .github/workflows/offline.yml。固定主要依赖版本，未锁传递依赖，不保证二进制逐字节相同。

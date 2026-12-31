@@ -44,10 +44,13 @@ def main():
                     index=i,
                     frames=result["frames"],
                     cuts=result["cuts"],
+                    diagnostics=result["diagnostics"],
                     exported=result["exported"],
                 )
             except (OSError, ValueError, cv2.error) as e:
                 row = dict(index=i, error=type(e).__name__)
+                if isinstance(e, ValueError):
+                    row["detail"] = str(e)
             summary.append(row)
             print(row)
         (folder / "batch.json").write_text(

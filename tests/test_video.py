@@ -57,24 +57,31 @@ def clip(path, n=10):
     return path
 
 
-def test_clock(tmp_path, monkeypatch):
-    path = clip(tmp_path / "video.avi", 4)
-    original = cv2.VideoCapture
+def vfr(path, stamps):
+    from fractions import Fraction
 
-    class Variable:
-        def __init__(self, *args):
-            self.cap = original(*args)
-            self.times = iter([0, 100, 500, 900])
+    import av
+    import numpy as np
 
-        def get(self, key):
-            if key == cv2.CAP_PROP_POS_MSEC:
-                return next(self.times)
-            return self.cap.get(key)
+    with av.open(str(path), "w") as out:
+        stream = out.add_stream("mpeg4", rate=10)
+        stream.width, stream.height = 96, 64
+        stream.pix_fmt = "yuv420p"
+        stream.codec_context.time_base = Fraction(1, 1000)
+        stream.codec_context.gop_size = 10
+        for i, t in enumerate(stamps):
+            frame = av.VideoFrame.from_ndarray(
+                np.full((64, 96, 3), i % 240, np.uint8), format="bgr24"
+            )
+            frame.pts = t
+            frame.time_base = Fraction(1, 1000)
+            out.mux(stream.encode(frame))
+        out.mux(stream.encode())
+    return path
 
-        def __getattr__(self, key):
-            return getattr(self.cap, key)
 
-    monkeypatch.setattr(cv2, "VideoCapture", Variable)
+def test_clock(tmp_path):
+    path = vfr(tmp_path / "变速 录像.mp4", [0, 100, 500, 900])
     assert [t for t, _ in replay(path, start=0.2)] == [0.5, 0.9]
 
 
@@ -107,3 +114,80 @@ def test_batch(tmp_path, monkeypatch):
         assert "error" in fail and ok["frames"] == 2
         with pytest.raises(FileExistsError):
             analyze(p, folder / "1")
+
+
+def test_indexed_vfr(tmp_path):
+    import numpy as np
+
+    from gva.decoder import Diagnostics
+
+    path = vfr(
+        tmp_path / "indexed.mp4", [i * 100 + (i // 30) * 700 for i in range(650)]
+    )
+    reference = [(t, img) for t, img in replay(path) if t >= 72.6][:3]
+    stats = Diagnostics()
+    actual = list(replay(path, start=72.6, limit=3, diagnostics=stats))
+    assert len(actual) == len(reference) == 3
+    assert stats.indexed == 1 and stats.decoded < 30
+    for (t, img), (expected, ref) in zip(actual, reference, strict=True):
+        assert t == expected and np.array_equal(img, ref)
+
+
+def test_clock_repair():
+    from gva.decoder import Diagnostics, timestamp
+
+    stats = Diagnostics()
+    previous = None
+    times = []
+    for raw in [None, 0.0, -1, 0.1, float("nan"), 1.0]:
+        previous = timestamp(raw, previous, 0.1, stats)
+        times.append(previous)
+    assert times == pytest.approx([0, 0.1, 0.2, 0.3, 0.4, 1])
+    assert (stats.missing, stats.repeated, stats.backward) == (3, 1, 1)
+
+
+def test_cancel_wait(tmp_path, monkeypatch):
+    from gva import decoder
+
+    sleeps = []
+    monkeypatch.setattr(decoder.time, "sleep", sleeps.append)
+    with pytest.raises(InterruptedError):
+        list(
+            replay(
+                clip(tmp_path / "slow.avi"), speed=0.001, cancel=lambda: bool(sleeps)
+            )
+        )
+    assert sleeps == [0.025]
+
+
+def test_budget(tmp_path, monkeypatch):
+    from gva import video
+
+    path = clip(tmp_path / "input.avi")
+    monkeypatch.setattr(video, "MAX_IMAGES", 1)
+    report = analyze(path, tmp_path / "ok")
+    assert report["skipped_images"] == 1 and not report["image_bytes"]
+    monkeypatch.setattr(video, "MAX_RECORDS", 1)
+    with pytest.raises(ValueError, match="预算"):
+        analyze(path, tmp_path / "over")
+    assert not list((tmp_path / "over").iterdir())
+
+
+def test_disk(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from gva import video
+
+    monkeypatch.setattr(video.shutil, "disk_usage", lambda _: SimpleNamespace(free=1))
+    with pytest.raises(ValueError, match="磁盘"):
+        analyze(clip(tmp_path / "x.avi"), tmp_path / "out")
+    assert not list((tmp_path / "out").iterdir())
+
+
+def test_index_fallback(tmp_path):
+    from gva.decoder import Diagnostics
+
+    stats = Diagnostics()
+    with pytest.raises(ValueError, match="指定位置"):
+        list(replay(clip(tmp_path / "x.avi"), start=100, diagnostics=stats))
+    assert stats.fallback == 1

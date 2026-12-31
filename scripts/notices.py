@@ -26,6 +26,7 @@ def collect(package: Path) -> None:
     versions = {"python": sys.version.split()[0]}
     for name in (
         "numpy",
+        "av",
         "opencv-python-headless",
         "pillow",
         "PySide6-Essentials",

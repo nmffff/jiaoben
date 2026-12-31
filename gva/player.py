@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
-from .video import replay
+from .decoder import Diagnostics, replay
 
 
 class Decoder(QThread):
@@ -27,6 +27,7 @@ class Decoder(QThread):
         self.path = path
         self.offset = start
         self.cancel = Event()
+        self.stats = Diagnostics()
         self.frames = Queue(maxsize=3)
 
     def send(self, item) -> None:
@@ -40,7 +41,10 @@ class Decoder(QThread):
     def run(self) -> None:
         try:
             for stamp, frame in replay(
-                self.path, start=self.offset, cancel=self.cancel.is_set
+                self.path,
+                start=self.offset,
+                cancel=self.cancel.is_set,
+                diagnostics=self.stats,
             ):
                 h, w = frame.shape[:2]
                 scale = min(1, 960 / w, 540 / h)
@@ -170,7 +174,9 @@ class Player(QDialog):
         self.preview.setPixmap(
             QPixmap.fromImage(q).scaled(self.preview.size(), Qt.KeepAspectRatio)
         )
-        self.status.setText(f"{t:.3f} 秒")
+        stats = self.worker.stats
+        note = "索引定位" if stats.indexed else "顺序解码"
+        self.status.setText(f"{t:.3f} 秒 · {note} · 修正时间戳 {stats.repaired}")
 
     def done(self, result: int):
         self.closing = True
