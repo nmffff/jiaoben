@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QLabel,
+    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
 )
@@ -62,6 +63,20 @@ class Workbench(QDialog):
             self.info.setText(
                 f"候选网格 {route['size']} · 起点 {route['start']} · {len(route['targets'])} 个目标 · 前五个 {route['targets'][:5]}"
             )
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setMaximumHeight(90)
+        if self.valid:
+            self.details.setPlainText(
+                "\n".join(
+                    f"{i + 1} · 网格目标 {target}"
+                    for i, target in enumerate(route["targets"])
+                )
+            )
+        else:
+            self.details.setPlainText(
+                "需完整且时间戳可靠的连续网格录像、稳定地图和逐目标开启反馈。未知地图需独立标注与标定。"
+            )
         self.approve = QCheckBox("已核对参考帧与网格路线，仅用于离线模拟")
         self.approve.setEnabled(self.valid)
         self.save = QPushButton("保存所选参考图")
@@ -72,6 +87,7 @@ class Workbench(QDialog):
             self.choices,
             self.view,
             self.info,
+            self.details,
             self.approve,
             self.save,
             self.accept_route,
@@ -118,6 +134,16 @@ class Workbench(QDialog):
                 stage = Path(tmp) / "record"
                 stage.mkdir()
                 (stage / "reference.jpg").write_bytes(raw)
+                from PySide6.QtGui import QImage
+
+                image = QImage.fromData(raw, "JPG").convertToFormat(
+                    QImage.Format_Grayscale8
+                )
+                png = stage / "reference.png"
+                if not image.save(str(png), "PNG"):
+                    raise ValueError("参考图保存失败")
+                png_hash = hashlib.sha256(png.read_bytes()).hexdigest()
+                png.rename(stage / (png_hash + ".png"))
                 if route:
                     (stage / "route.json").write_bytes(
                         checked(self.folder, "route.json", self.evidence["route.json"])
@@ -130,6 +156,8 @@ class Workbench(QDialog):
                     segment=item["segment"],
                     reference_sha256=self.evidence[item["file"]],
                     simulation_only=True,
+                    reference_png_sha256=png_hash,
+                    map_calibrated=False,
                     route_sha256=self.evidence["route.json"] if route else None,
                 )
                 (stage / "review.json").write_text(

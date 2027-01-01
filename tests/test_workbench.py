@@ -30,7 +30,7 @@ def test_authorized_review(tmp_path, monkeypatch):
     def review():
         d = app.activeModalWidget()
         if isinstance(d, Workbench):
-            d.choices.setCurrentIndex(0)
+            d.choices.setCurrentIndex(1)
             d.approve.setChecked(True)
             d.accept_route.click()
             if not d.result_path:
@@ -42,6 +42,11 @@ def test_authorized_review(tmp_path, monkeypatch):
     record = json.loads((approved / "review.json").read_bytes())
     assert record["source_sha256"] == digest(path)
     assert record["reference_sha256"] == digest(approved / "reference.jpg")
+    assert record["seconds"] > 0
+    assert (
+        digest(approved / (record["reference_png_sha256"] + ".png"))
+        == record["reference_png_sha256"]
+    )
     assert w.route.text() == str(approved / "route.json")
     w.start()
     for _ in range(60):

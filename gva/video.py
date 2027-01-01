@@ -113,7 +113,10 @@ def _analyze(path, folder, size, cancel):
 
         cut = prev is not None and change(prev) > 45
         segment += int(cut)
-        if key is None or cut or change(key) > 2:
+        view = observe(img, size)
+        # 目标交互可能只改变少数像素，保留网格反馈帧供复核。
+        feedback = bool(view is not None and initial is not None and view.opened - seen)
+        if key is None or cut or feedback or change(key) > 2:
             file = f"frame-{count:06}.jpg"
             if len(events) < 500 and stored < MAX_IMAGES:
                 encoded = cv2.imencode(".jpg", img)[1]
@@ -135,7 +138,6 @@ def _analyze(path, folder, size, cancel):
             events.append(dict(seconds=t, segment=segment, file=file, motion=motion))
             key = gray
         prev = gray
-        view = observe(img, size)
         if view is None:
             valid = False
             continue
