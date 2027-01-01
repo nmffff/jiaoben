@@ -66,7 +66,10 @@ def _worker(
                 count += 1
 
             phase = "predict"
-            _, meta = predict(root, model, emit=emit)
+            if restricted and sys.platform == "win32":
+                _, meta = predict(root, model, emit=emit, _private_snapshot=True)
+            else:
+                _, meta = predict(root, model, emit=emit)
             require(count > 0 and meta.pop("frames") == [], "流式记录异常")
             write(rows, b"]")
             write(trace, b"]," + encode(meta)[1:])

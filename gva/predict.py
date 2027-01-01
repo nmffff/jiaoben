@@ -54,8 +54,17 @@ def predict(
     model: Path | None = None,
     *,
     emit: Callable[[dict, dict], None] | None = None,
+    _private_snapshot: bool = False,
 ) -> tuple[list, dict]:
-    root = root.resolve(strict=True)
+    if _private_snapshot:
+        # 副本在降权前已规范化。GetFinalPathNameByHandle 可能要求父目录访问权。
+        require(
+            root.is_absolute()
+            and not getattr(root.lstat(), "st_file_attributes", 0) & 0x400,
+            "隔离副本路径",
+        )
+    else:
+        root = root.resolve(strict=True)
     entries = list(islice(root.iterdir(), 271))
     require(len(entries) <= 270, "预测文件过多")
     require(
@@ -63,7 +72,8 @@ def predict(
             p.is_file()
             and p.stat().st_nlink == 1
             and not p.is_symlink()
-            and p.resolve().parent == root
+            and not getattr(p.lstat(), "st_file_attributes", 0) & 0x400
+            and (p.parent == root if _private_snapshot else p.resolve().parent == root)
             for p in entries
         ),
         "预测目录只允许普通文件",

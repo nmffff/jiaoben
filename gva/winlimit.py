@@ -141,6 +141,9 @@ def isolate(root: Path, stage: Path) -> Path:
     sid = "S-1-5-21-" + "-".join(str(secrets.randbits(31)) for _ in range(3)) + "-1001"
     grant(inbox, sid, 0x1200A9)
     grant(stage, sid, 0x1301BF)
+    inbox = inbox.resolve(strict=True)
+    for item in inbox.iterdir():
+        require(item.resolve(strict=True).parent == inbox, "隔离副本目录变化")
     lower_thread(sid)
     # 先测试可读与拒绝边界，任何异常都终止本次预测。
     for file, mode in (
