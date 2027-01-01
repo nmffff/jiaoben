@@ -61,7 +61,7 @@ def main():
     p.add_argument(
         "--restrict-files",
         action="store_true",
-        help="Linux x86-64 预测子进程强制 Landlock 文件限制",
+        help="Windows 预测读写线程或 Linux x86-64 Landlock 强制文件限制",
     )
     args = p.parse_args()
     if args.restrict_files and not args.predict:

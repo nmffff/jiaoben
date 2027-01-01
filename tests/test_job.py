@@ -114,6 +114,11 @@ def test_restricted_prediction(tmp_path, record_testsuite_property):
     bind(inbox, tasks)
     out = tmp_path / "out"
     out.mkdir()
+    if sys.platform == "win32":
+        run_prediction(inbox, None, out, 90, None, restricted=True)
+        assert len(json.loads((out / "predictions.json").read_bytes())) == 9
+        assert not (inbox / "blocked").exists()
+        return
     probe = subprocess.run(
         [
             sys.executable,
@@ -170,3 +175,17 @@ def test_stream_bounded_at_task_limit(tmp_path, monkeypatch):
     assert not (tmp_path / "error").exists()
     assert (tmp_path / "trace").stat().st_size > 16 * 1024**2
     assert peak < 4 * 1024**2
+
+
+def test_windows_snapshot(tmp_path):
+    from gva.winlimit import snapshot
+
+    inbox = tmp_path / "in"
+    inbox.mkdir()
+    (inbox / "tasks.json").write_bytes(b"[]")
+    snapshot(inbox, tmp_path / "copy")
+    assert (tmp_path / "copy/tasks.json").read_bytes() == b"[]"
+    (inbox / "truth.json").write_bytes(b"private fixture")
+    with pytest.raises(ValueError, match="范围"):
+        snapshot(inbox, tmp_path / "refuse")
+    assert not (tmp_path / "refuse/truth.json").exists()

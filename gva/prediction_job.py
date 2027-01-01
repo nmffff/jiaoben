@@ -2,6 +2,7 @@
 
 import json
 import multiprocessing as mp
+import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,7 +29,12 @@ def _worker(
             from .restrict import restrict_files
 
             import_module("av.subtitles.stream")
-            restrict_files(root, stage)
+            if sys.platform == "win32":
+                from .winlimit import isolate
+
+                root = isolate(root, stage)
+            else:
+                restrict_files(root, stage)
         budget = OUTPUT_LIMIT
         count = 0
 
@@ -64,7 +70,7 @@ def _worker(
         msg = (
             str(exc)
             if isinstance(exc, ValueError) and str(exc).startswith("数据准入失败")
-            else "预测失败 " + type(exc).__name__
+            else "预测失败 " + type(exc).__name__ + f" ({getattr(exc, 'winerror', 0)})"
         )
         (stage / "error").write_text(msg[:256], encoding="utf8")
 
