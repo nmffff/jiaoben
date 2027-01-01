@@ -189,3 +189,21 @@ def test_windows_snapshot(tmp_path):
     with pytest.raises(ValueError, match="范围"):
         snapshot(inbox, tmp_path / "refuse")
     assert not (tmp_path / "refuse/truth.json").exists()
+
+
+def test_publish_without_staging_permissions(tmp_path):
+    from gva.prediction_job import fresh_output
+
+    for invalid in (False, True):
+        stage = tmp_path / str(invalid) / "stage"
+        stage.mkdir(parents=True)
+        (stage / "rows").write_bytes(b"[]")
+        (stage / "trace").write_bytes(b"{}")
+        if invalid:
+            (stage / "extra").touch()
+            with pytest.raises(ValueError, match="暂存结果异常"):
+                fresh_output(stage)
+        else:
+            target = fresh_output(stage)
+            assert (target / "rows").read_bytes() == b"[]"
+            assert not (target / "rows").samefile(stage / "rows")

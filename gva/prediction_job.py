@@ -2,6 +2,7 @@
 
 import json
 import multiprocessing as mp
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -92,6 +93,31 @@ def _worker(
         (stage / "error").write_text(msg[:256], encoding="utf8")
 
 
+def fresh_output(stage: Path) -> Path:
+    # 只复制已核验结果字节，避免把临时限制 SID 的访问规则带入最终目录。
+    target = stage.parent / "publish"
+    target.mkdir(mode=0o700)
+    require({p.name for p in stage.iterdir()} == {"rows", "trace"}, "暂存结果异常")
+    remaining = OUTPUT_LIMIT
+    for key in ("rows", "trace"):
+        src = stage / key
+        info = src.lstat()
+        require(
+            src.is_file()
+            and not src.is_symlink()
+            and not getattr(info, "st_file_attributes", 0) & 0x400
+            and info.st_nlink == 1
+            and 0 < info.st_size <= remaining,
+            "暂存结果类型或大小异常",
+        )
+        reserve(target, info.st_size)
+        with src.open("rb") as source, (target / key).open("xb") as out:
+            shutil.copyfileobj(source, out, 1024 * 1024)
+            require(out.tell() == info.st_size, "结果变化")
+        remaining -= info.st_size
+    return target
+
+
 def run_prediction(
     root: Path,
     model: Path | None,
@@ -139,6 +165,8 @@ def run_prediction(
                 all((stage / k).is_file() for k in ("rows", "trace")), "预测结果缺失"
             )
             check()
+            if restricted and sys.platform == "win32":
+                stage = fresh_output(stage)
             # 同卷目录重命名是唯一提交点，取消或崩溃不会露出单个结果文件。
             (stage / "rows").rename(stage / "predictions.json")
             (stage / "trace").rename(stage / "trace.json")
