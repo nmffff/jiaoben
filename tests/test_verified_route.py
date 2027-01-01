@@ -259,3 +259,61 @@ def test_no_second_review(tmp_path, reviewer):
     )
     with pytest.raises(ValueError, match="复核"):
         verified(plan, manifest, inbox)
+
+
+def test_signed_sequence(tmp_path, monkeypatch):
+    import subprocess
+
+    from gva.plan_signature import NAMESPACE, TOOL
+
+    if not TOOL.is_file():
+        pytest.skip("缺少系统 OpenSSH")
+    plan, manifest, inbox = sequence(tmp_path)
+    key = tmp_path / "trusted"
+    other = tmp_path / "other"
+    for target in (key, other):
+        subprocess.run(
+            [str(TOOL), "-q", "-t", "ed25519", "-N", "", "-f", str(target)],
+            check=True,
+            timeout=15,
+        )
+    subprocess.run(
+        [str(TOOL), "-Y", "sign", "-f", str(key), "-n", NAMESPACE, str(plan)],
+        check=True,
+        timeout=15,
+    )
+    sig = tmp_path / "plan.json.sig"
+    pub = key.with_suffix(".pub")
+
+    def invoke(anchor=pub):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "main",
+                "--signed-itinerary",
+                *map(str, [plan, manifest, inbox, anchor, sig]),
+                "--out",
+                str(tmp_path),
+            ],
+        )
+        return main()
+
+    assert invoke() == 0
+    report = json.loads(next(tmp_path.glob("itinerary-*/report.json")).read_bytes())
+    assert report["confirmed"] == 2 and report["signer_fingerprint"].startswith(
+        "SHA256:"
+    )
+    assert invoke(other.with_suffix(".pub")) == 2
+    for file in (plan, manifest, inbox / "assets.json"):
+        raw = file.read_bytes()
+        file.write_bytes(raw + b" ")
+        assert invoke() == 2
+        file.write_bytes(raw)
+    content = bytearray(sig.read_bytes())
+    content[-45] = 65 if content[-45] != 65 else 66
+    sig.write_bytes(content)
+    assert invoke() == 2
+    sig.unlink()
+    assert invoke() == 2
+    assert len(list(tmp_path.glob("itinerary-*"))) == 1

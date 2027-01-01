@@ -64,3 +64,13 @@ Windows 请求 --restrict-files 在启动预测前拒绝，退出码 2。仅当�
 在审核清单的对应来源中另存 route_review，需有 approved 为 true、不同于原标注审核者的 reviewer 和独立核对后的完整 steps。之后固定清单摘要和计划。预测目录只放对应媒体、已审资产及依序排列的每节点两条中性任务，不放复核清单。每段须在自己的两帧内完成确认，后续节点不能补前段缺帧。退出码 0 表示全部确认，1 表示未完成或安全停止，2 表示输入、审核或推理失败。
 
 复现见 tests/test_verified_route.py 的 sequence 和 test_sequence。测试用复核字段来自程序生成的夹具。姓名字符串不验证身份，需另行保管可信计划和真实授权。此入口不验证真实传送、收集或世界坐标。
+
+### 0.11.6 离线签名验收
+仅接受 verified-landmarks-v2。审核者独立核对计划和其中 manifest_sha256、assets_sha256 后，在自己的环境对原始文件签名。
+
+```
+ssh-keygen -Y sign -f REVIEWER_PRIVATE_KEY -n gamevision-verified-landmarks-v2 plan.json
+python main.py --signed-itinerary plan.json audit/manifest.json inbox TRUSTED.pub plan.json.sig --out runs
+```
+
+TRUSTED.pub 必须是通过独立可信渠道预先固定并保护的单行 OpenSSH Ed25519 公钥，不能从待验材料中取信。可使用 ssh-keygen -lf TRUSTED.pub 核对 SHA256 指纹。验收端不读取私钥。系统须提供支持 SSHSIG 的 /usr/bin/ssh-keygen 或 Windows System32/OpenSSH/ssh-keygen.exe。缺工具、缺签名、签名不符、文件字节变化或摘要不符均拒绝。签名覆盖原始字节，勿改换行。成功报告含 signer_fingerprint。旧 --verified-itinerary 仍可无签名复核，指纹为空，不可当作签名验收。验签不能证明法律许可、密钥未撤销或审核人实际身份。

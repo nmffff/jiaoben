@@ -97,8 +97,14 @@ def verified(
     timeout=1800,
     cancel=None,
     restricted=False,
+    approval=None,
 ):
     original = read(plan)
+    fingerprint = None
+    if approval is not None:
+        from .plan_signature import authenticate
+
+        fingerprint = authenticate(original, *approval)
     spec = json.loads(original, object_pairs_hook=_unique)
     base = {"schema", "source_id", "media_sha256", "manifest_sha256", "assets_sha256"}
     require(
@@ -114,6 +120,9 @@ def verified(
             )
         ),
         "核验计划",
+    )
+    require(
+        approval is None or spec["schema"] == "verified-landmarks-v2", "签名版本不符"
     )
     raw = read(manifest)
     require(hashlib.sha256(raw).hexdigest() == spec["manifest_sha256"], "审核清单变更")
@@ -188,4 +197,4 @@ def verified(
     result = session.report()
     if result["state"] == "running":
         result["state"] = "incomplete"
-    return dict(result, plan=spec, observations=events)
+    return dict(result, plan=spec, observations=events, signer_fingerprint=fingerprint)

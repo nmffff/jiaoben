@@ -39,6 +39,13 @@ def main():
         help="重新推理审核片段并按时间核验地标",
     )
     mode.add_argument("--itinerary", type=Path, help="仅模拟多楼层节点与传送反馈复核")
+    mode.add_argument(
+        "--signed-itinerary",
+        type=Path,
+        nargs=5,
+        metavar=("PLAN", "MANIFEST", "INBOX", "PUBLIC_KEY", "SIGNATURE"),
+        help="使用独立可信公钥验签后重算多地标",
+    )
     mode.add_argument("--simulate", action="store_true")
     mode.add_argument(
         "--guard-simulation",
@@ -85,8 +92,10 @@ def main():
         help="Linux x86-64 Landlock，Windows 无整进程边界，拒绝启动",
     )
     args = p.parse_args()
-    if args.restrict_files and not (args.predict or args.verified_itinerary):
-        p.error("--restrict-files 仅用于 --predict 或 --verified-itinerary")
+    if args.restrict_files and not (
+        args.predict or args.verified_itinerary or args.signed_itinerary
+    ):
+        p.error("--restrict-files 仅用于预测或地标重算")
     if args.restrict_files and sys.platform == "win32":
         p.error("Windows 整进程文件限制不可用，预测未启动")
     if args.windows_thread_limits and (sys.platform != "win32" or not args.predict):
@@ -114,15 +123,18 @@ def main():
             return 0
         except (OSError, ValueError):
             return 2
-    if args.itinerary or args.verified_itinerary:
+    if args.itinerary or args.verified_itinerary or args.signed_itinerary:
         from gva.itinerary import replay
 
         try:
-            if args.verified_itinerary:
+            if args.verified_itinerary or args.signed_itinerary:
                 from gva.verified_route import verified
 
                 report = verified(
-                    *args.verified_itinerary,
+                    *(args.signed_itinerary or args.verified_itinerary)[:3],
+                    approval=args.signed_itinerary[3:]
+                    if args.signed_itinerary
+                    else None,
                     timeout=args.predict_timeout,
                     cancel=args.cancel_file,
                     restricted=args.restrict_files,

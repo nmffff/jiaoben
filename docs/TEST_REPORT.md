@@ -238,3 +238,6 @@ Linux 运行 python -m pytest -qs tests/test_verified_route.py tests/test_itiner
 |文字覆盖近邻 7124389|36/0/12 → 39/0/9|98.6 → 100.0|110.6 → 125.3|
 
 前三组用于诊断。四组 icon_trials 均无错类及背景误接受，近邻均 48/48。原冻结 covered[7] 与 overlap[10] 和历史 covered[17] 修复后得分依次为 0.9214、0.8438、0.9215。新留出 covered[8] 方盒候选整体 0.493、局部 0.834，证据不足，保留拒识。斜遮挡 178625 两版均 24/0/0，错位内纹与拼接楼层错误接受均为零，含地图定位的整组用时 28.641 → 27.593 秒。文字覆盖测试使用 25%、45%、65% 英数叠字与 24 个错位内纹负例，负例均拒绝，仍漏 9 个。未测试中文 OCR 或真实游戏录屏。python -m pytest -q tests/test_icons.py 17 项通过。
+
+### 0.11.6
+Linux OpenSSH 10.0p2 运行 python -m pytest -q tests/test_verified_route.py::test_signed_sequence，1 通过。临时生成两组 Ed25519 密钥，签名入口实际重算两个原创地标。错误公钥、签名内容损坏、缺失签名、计划或 manifest、assets 字节变化均返回 2，只有原始成功报告。仅验证软件，未验收外部身份、真实素材许可或 Windows 实机。
