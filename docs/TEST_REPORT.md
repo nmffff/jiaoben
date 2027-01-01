@@ -219,3 +219,6 @@ Linux 离屏运行 python -m pytest -q tests/test_{verified_route,job,preview}.p
 Linux 执行 python -m pytest -q tests/test_job.py tests/test_staging.py tests/test_verified_route.py，13 项通过，Windows 专项 2 项跳过。实杀持有双锁的暂存写入测试进程，新 CLI 进程回收。活动任务、额外文件、身份替换拒绝，旁边已提交结果保持不变。未模拟断电或实杀完整解码进程树。
 
 Windows 专项 test_native_scope 用独立 Qt 原生线程解码原创 MJPG 并访问本次生成的目录外探针。显式降权线程必须拒绝读写，独立线程能访问即证明限制未覆盖整进程。test_restricted_prediction 和目录包 smoke 分别要求严格模式拒绝及显式线程模式的授权输入正例。CI 通过仅验证这些判据。
+
+### 0.11.3
+Linux 运行 python -m pytest -q tests/test_job.py tests/test_staging.py tests/test_verified_route.py，28 通过、2 项 Windows 专项跳过。实杀持锁测试进程后重启 CLI。另在临时目录注入复制失败，分别停在空目录、单件、登记不完整、发布改名一半、提交前后。已登记未提交项可回收，提交结果字节不变，截断凭据、活动锁、移动父目录、目录及锁替换、外部硬链接和未知文件拒绝。未测真实断电、完整解码进程树强杀和同权限恶意并发篡改。

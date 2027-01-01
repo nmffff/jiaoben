@@ -1,10 +1,11 @@
-# 0.11.2 验收矩阵
+# 0.11.3 验收矩阵
 
 表格按 PRD 分组。所有授权录屏和许可实机栏均无通过结论。内部测试包限离线验证。
 
 |优先级和范围|已有代码|离线证据|模拟证据|授权实录|许可实机与缺口|
 |---|---|---|---|---|---|
 |P1 视觉路线与预览|itinerary、preview|原创视频高分双确认、低分回退、退出及布局停用|跨层、重定位、收集双确认|未测|物理混合 DPI 和游戏反馈未测|
+|P0 预测回收|staging、prediction_job|test_staging 双锁、目录及逐文件凭据|复制与重命名故障注入，提交后拒绝|未测|未测断电和完整进程树强杀|
 |P0 输入与急停|core、capture、gui|test_capture、test_gui|失焦、取消和延迟动作撤销|未测|只读物理前台、混合 DPI、冻结与遮挡待测，未启用实控|
 |P0 Windows 分发|codec_runtime、windows_candidate|CI 默认和候选独立探针、PE 清单|合成 AVI、GUI 和评分|未测|未审完系统运行库、静态组件、重链接、许可|
 |P0 视频完整性与资源|decoder、video、prediction_job|test_integrity、test_job、bench_stream|两小时低帧率稀疏任务（含 4K）|未测|常规帧率多小时 4K、异常关机清理待测|

@@ -13,7 +13,18 @@ import cv2
 
 from .dataset import require
 from .predict import predict
-from .staging import PREFIX, directory, guarded_worker, lease, mark, regular
+from .staging import (
+    PREFIX,
+    bind_directory,
+    directory,
+    guarded_worker,
+    lease,
+    mark,
+    prepare,
+    record_links,
+    register,
+    regular,
+)
 from .video import reserve
 
 OUTPUT_LIMIT = 32 * 1024**2
@@ -107,10 +118,12 @@ def registered_copy(src: Path) -> bool:
     return regular(src, 2) and regular(guard, 2) and guard.samefile(src)
 
 
-def fresh_output(stage: Path) -> Path:
+def fresh_output(stage: Path, *, journal=False) -> Path:
     # 只复制已核验结果字节，避免把临时限制 SID 的访问规则带入最终目录。
     target = stage.parent / "publish"
     target.mkdir(mode=0o700)
+    if journal:
+        bind_directory(stage.parent, "publish")
     require({p.name for p in stage.iterdir()} == {"rows", "trace"}, "暂存结果异常")
     remaining = OUTPUT_LIMIT
     for key in ("rows", "trace"):
@@ -126,6 +139,9 @@ def fresh_output(stage: Path) -> Path:
         )
         reserve(target, info.st_size)
         with src.open("rb") as source, (target / key).open("xb") as out:
+            if journal:
+                register(stage.parent, "publish/" + key, target / key)
+                record_links(stage.parent)
             shutil.copyfileobj(source, out, 1024 * 1024)
             require(out.tell() == info.st_size, "结果变化")
         remaining -= info.st_size
@@ -167,6 +183,7 @@ def run_prediction(
             pass
         stage = Path(tmp) / "result"
         stage.mkdir(mode=0o700)
+        prepare(stage.parent)
         ctx = mp.get_context("spawn")
         gate = ctx.Event() if restricted and sys.platform == "win32" else None
         budget = None
@@ -182,6 +199,7 @@ def run_prediction(
                 check()
                 gate.set()
             next_disk_check = 0.0
+            registered = 0
             while process.is_alive():
                 if (
                     restricted
@@ -191,9 +209,14 @@ def run_prediction(
                     reserve(folder, OUTPUT_LIMIT)
                     next_disk_check = time.monotonic() + 0.5
                 check()
-                # 首条结果写出后，受限副本已完成单链接检查。
-                if (stage / "rows").exists() and (stage / "rows").stat().st_size > 1:
-                    mark(stage.parent)
+                # 普通目录逐件登记。Windows 线程模式须等输入副本完成单链接校验。
+                if registered < 2 and (stage / "rows").exists():
+                    count = 1 + int((stage / "trace").exists())
+                    if count > registered and (
+                        not windows_threads or (stage / "rows").stat().st_size > 1
+                    ):
+                        mark(stage.parent)
+                        registered = count
                 process.join(0.05)
             check()
             require(process.exitcode == 0, "预测进程异常退出")
@@ -204,7 +227,8 @@ def run_prediction(
             )
             check()
             # 任意平台均不发布残留文件、链接或额外内容。
-            stage = fresh_output(stage)
+            mark(stage.parent)
+            stage = fresh_output(stage, journal=True)
             # 同卷目录重命名是唯一提交点，取消或崩溃不会露出单个结果文件。
             (stage / "rows").rename(stage / "predictions.json")
             (stage / "trace").rename(stage / "trace.json")

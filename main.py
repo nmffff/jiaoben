@@ -97,8 +97,11 @@ def main():
         try:
             recover(args.recover_prediction)
             return 0
-        except (OSError, ValueError):
-            print("回收拒绝或未完成，请检查任务锁和所有权凭据", file=sys.stderr)
+        except (OSError, ValueError, RecursionError) as exc:
+            reason = (
+                str(exc) if type(exc) is ValueError else "任务占用、凭据缺失或文件异常"
+            )
+            print(f"回收拒绝或未完成，保留剩余内容。{reason}", file=sys.stderr)
             return 2
     if args.check_playback:
         from gva.player import check_playback

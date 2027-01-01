@@ -1,5 +1,6 @@
 """显式回收中断的私有预测目录。只删除有同一文件硬链接凭据的未提交数据。"""
 
+import json
 import os
 import re
 import stat
@@ -28,26 +29,96 @@ def lease(root: Path, role: str, create=False):
             import fcntl
 
             fcntl.flock(fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        require(fp.read() == b"GVA1", "任务标记无效")
+        require(
+            fp.read(5) == b"GVA1"
+            and os.path.samestat(os.fstat(fp.fileno()), path.stat()),
+            "任务标记无效",
+        )
         yield
 
 
+def identity(path: Path) -> str:
+    info = path.lstat()
+    require(info.st_ino != 0, "文件系统不支持身份校验")
+    return f"{info.st_dev}:{info.st_ino}"
+
+
+def snapshot(root: Path) -> dict:
+    """只收录白名单对象。未登记内容由回收前的全目录比对拦截。"""
+    dirs = [root, root / "result", root / "proof"]
+    for name in ("input", "publish"):
+        if (root / name).exists():
+            dirs.append(root / name)
+    for folder in dirs:
+        directory(folder)
+    ids = {str(p.relative_to(root).as_posix()): identity(p) for p in dirs}
+    for role in ("owner", "worker", "receipt"):
+        require(regular(root / role, 1), "锁或凭据链接")
+        ids[role] = identity(root / role)
+    return dict(
+        name=root.name,
+        parent=identity(root.absolute().parent),
+        ids=ids,
+        guards={p.name: identity(p) for p in (root / "proof").iterdir()},
+    )
+
+
+def prepare(root: Path) -> None:
+    (root / "proof").mkdir(mode=0o700)
+    receipt = root / "receipt"
+    with receipt.open("x", encoding="ascii") as fp:
+        json.dump(snapshot(root), fp)
+
+
+def bind_directory(root: Path, name: str) -> None:
+    # 只允许追加新目录，已绑定目录和锁不得更换。
+    path = root / "receipt"
+    require(regular(path, 1), "凭据链接")
+    before = json.loads(path.read_bytes())
+    current = snapshot(root)
+    if before == current:
+        return
+    require(name not in before["ids"] and name in current["ids"], "目录替换")
+    before["ids"][name] = current["ids"][name]
+    require(before == current, "目录身份变化")
+    with path.open("w", encoding="ascii") as fp:
+        json.dump(current, fp)
+
+
+def register(root: Path, name: str, path: Path) -> None:
+    guard = root / "proof" / name.replace("/", "_")
+    if guard.exists():
+        require(
+            regular(path, 2) and regular(guard, 2) and guard.samefile(path),
+            "登记文件变化",
+        )
+        return
+    require(regular(path, 1), "异常暂存链接")
+    try:
+        os.link(path, guard)
+    except OSError:
+        # 不支持硬链接时继续正常计算，但中断后必须拒绝删除无凭据文件。
+        return
+
+
+def record_links(root: Path) -> None:
+    receipt = root / "receipt"
+    require(regular(receipt, 1), "凭据链接")
+    before = json.loads(receipt.read_bytes())
+    current = snapshot(root)
+    require(before["guards"].items() <= current["guards"].items(), "登记链接被替换")
+    before["guards"] = current["guards"]
+    require(before == current, "登记目录变化")
+    with receipt.open("w", encoding="ascii") as fp:
+        json.dump(current, fp)
+
+
 def mark(root: Path):
-    """仅在写入期登记数据文件。文件系统不支持硬链接时不启用恢复。"""
-    if (root / "proof").exists():
-        return
-    files = owned(root)
-    if not {"result/rows", "result/trace"} <= files.keys():
-        return
-    proof = root / "proof"
-    proof.mkdir()
-    for name, path in files.items():
-        require(regular(path, 1), "异常暂存链接")
-        path_guard = proof / name.replace("/", "_")
-        try:
-            os.link(path, path_guard)
-        except OSError:
-            return
+    if (root / "input").exists():
+        bind_directory(root, "input")
+    for name, path in owned(root).items():
+        register(root, name, path)
+    record_links(root)
 
 
 def regular(path: Path, links: int) -> bool:
@@ -100,18 +171,31 @@ def recover(root: Path):
         "任务锁",
     )
     with lease(root, "owner"), lease(root, "worker"):
-        directory(root / "proof")
+        receipt = root / "receipt"
+        require(regular(receipt, 1) and receipt.stat().st_size <= 65536, "登记凭据无效")
+        sealed = json.loads(receipt.read_bytes())
+        require(sealed == snapshot(root), "目录、凭据或锁变化，可能已经提交")
         files = owned(root)
-        require({"result/rows", "result/trace"} <= files.keys(), "缺少登记")
         dirs = [root / "result", root / "proof"]
         if (root / "input").exists():
             dirs.append(root / "input")
-        expected = {root / "owner", root / "worker", *dirs, *files.values()}
+        publish = root / "publish"
+        if publish.exists():
+            dirs.append(publish)
+            for key, final in (("rows", "predictions.json"), ("trace", "trace.json")):
+                paths = [publish / n for n in (key, final) if (publish / n).exists()]
+                require(len(paths) <= 1, "发布别名冲突")
+                if paths:
+                    files["publish/" + key] = paths[0]
+        expected = {receipt, root / "owner", root / "worker", *dirs, *files.values()}
         pairs = []
         for name, path in files.items():
             guard = root / "proof" / name.replace("/", "_")
             require(
-                regular(path, 2) and regular(guard, 2) and guard.samefile(path),
+                guard.exists()
+                and regular(path, 2)
+                and regular(guard, 2)
+                and guard.samefile(path),
                 "所有权不符",
             )
             expected.add(guard)
@@ -121,12 +205,25 @@ def recover(root: Path):
             "含未登记文件",
         )
         for path, guard in pairs:
-            require(guard.samefile(path), "文件已替换")
+            require(
+                snapshot(root) == sealed
+                and regular(path, 2)
+                and regular(guard, 2)
+                and guard.samefile(path),
+                "文件已替换",
+            )
             path.unlink()
             guard.unlink()
+            del sealed["guards"][guard.name]
+        require(snapshot(root) == sealed, "目录已替换")
         for folder in dirs:
             folder.rmdir()
+        receipt.unlink()
     for role in ("owner", "worker"):
+        require(
+            regular(root / role, 1) and identity(root / role) == sealed["ids"][role],
+            "锁已更换",
+        )
         (root / role).unlink()
     root.rmdir()
 
