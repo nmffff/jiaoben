@@ -1,5 +1,5 @@
 # 安装与构建
-普通用户使用 Windows 11 x64 工作流产物，保留 _internal 文件夹，勿单独复制 EXE。无需系统 Python。尚未签名或实机验证，遵守本机安全策略。工作流不创建公开 Release。
+公开 CI 不提供安装包。使用 Windows 11 x64 本地构建结果，保留 _internal 文件夹，勿单独复制 EXE。无需系统 Python。尚未签名或实机验证，遵守本机安全策略。工作流不创建公开 Release。
 
 开发者可在 Windows PowerShell 进入仓库执行
 

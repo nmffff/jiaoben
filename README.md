@@ -4,7 +4,7 @@
 
 操作指南见 [安装与离线复核](docs/INSTALLATION.md) 和 [分项验收](docs/ACCEPTANCE.md)。只读 GUI 只显示自制测试窗口。
 
-Windows 用户可在成功的 Offline 工作流下载 GameVisionAgent-Windows-x64，完整解压，双击 GameVisionAgent.exe，点“开始任务”。若尚无成功构建，请参考[安装](docs/INSTALLATION.md)。
+公开 CI 只上传指定 JSON 报告。Windows 本地构建见[安装](docs/INSTALLATION.md)。保留完整目录，双击 GameVisionAgent.exe，点“开始任务”。
 
 开发环境使用 Python 3.12。仓库根目录执行以下命令。
 
