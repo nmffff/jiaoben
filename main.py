@@ -1,6 +1,7 @@
 import argparse
 import json
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
@@ -69,14 +70,24 @@ def main():
     p.add_argument("--cancel-file", type=Path, help="此文件出现即取消预测")
     p.add_argument("--tessdata", type=Path)
     p.add_argument("--out", type=Path, default=output())
-    p.add_argument(
+    limits = p.add_mutually_exclusive_group()
+    limits.add_argument(
+        "--windows-thread-limits",
+        action="store_true",
+        help="仅可信素材的 Windows 显式线程降权，无法限制独立原生线程",
+    )
+    limits.add_argument(
         "--restrict-files",
         action="store_true",
-        help="Windows 预测读写线程或 Linux x86-64 Landlock 强制文件限制",
+        help="Linux x86-64 Landlock，Windows 无整进程边界，拒绝启动",
     )
     args = p.parse_args()
     if args.restrict_files and not (args.predict or args.verified_itinerary):
         p.error("--restrict-files 仅用于 --predict 或 --verified-itinerary")
+    if args.restrict_files and sys.platform == "win32":
+        p.error("Windows 整进程文件限制不可用，预测未启动")
+    if args.windows_thread_limits and (sys.platform != "win32" or not args.predict):
+        p.error("--windows-thread-limits 仅限 Windows --predict")
     if args.check_playback:
         from gva.player import check_playback
 
@@ -141,8 +152,6 @@ def main():
         print(folder)
         return status
     if args.codec_probe:
-        import sys
-
         from gva.codec_runtime import verify
 
         if sys.platform != "win32" or not getattr(sys, "frozen", False):
@@ -187,6 +196,7 @@ def main():
                     args.predict_timeout,
                     args.cancel_file,
                     restricted=args.restrict_files,
+                    windows_threads=args.windows_thread_limits,
                 )
                 print(folder)
                 return 0

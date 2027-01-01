@@ -128,7 +128,14 @@ def run_prediction(
     cancel: Path | None,
     *,
     restricted: bool = False,
+    windows_threads: bool = False,
 ) -> None:
+    require(not restricted or sys.platform != "win32", "Windows 整进程文件限制不可用")
+    require(
+        not windows_threads or (sys.platform == "win32" and not restricted),
+        "线程模式不适用",
+    )
+    restricted = restricted or windows_threads
     require(0 < timeout <= 86400, "预测超时设置")
     require(not restricted or model is None, "文件隔离模式不允许外部 OCR")
     deadline = time.monotonic() + timeout

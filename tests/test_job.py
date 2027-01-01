@@ -115,7 +115,10 @@ def test_restricted_prediction(tmp_path, record_testsuite_property):
     out = tmp_path / "out"
     out.mkdir()
     if sys.platform == "win32":
-        run_prediction(inbox, None, out, 90, None, restricted=True)
+        with pytest.raises(ValueError, match="整进程"):
+            run_prediction(inbox, None, out, 90, None, restricted=True)
+        assert not list(out.iterdir())
+        run_prediction(inbox, None, out, 90, None, windows_threads=True)
         assert len(json.loads((out / "predictions.json").read_bytes())) == 9
         assert not (inbox / "blocked").exists()
         return
@@ -276,3 +279,58 @@ def test_extra_file_cleanup(tmp_path, monkeypatch):
         run_prediction(tmp_path, None, out, 30, None)
     assert set(tmp_path.iterdir()) == {out, sibling}
     assert sibling.read_bytes() == b"keep" and not list(out.iterdir())
+
+
+def _native_scope(root):
+    """在一次性子进程内测量 Qt 原生线程的实际权限，仅读写自制样本。"""
+    import av
+    from PySide6.QtCore import QThread
+
+    from gva.winlimit import isolate
+
+    stage = root / "stage"
+    stage.mkdir()
+    external = root / "denied.txt"
+    canary = root / "outside-write"
+    observations = []
+
+    class Decoder(QThread):
+        def run(self):
+            with av.open(str(clip)) as container:
+                observations.append(next(container.decode(video=0)).width)
+            observations.append(external.read_bytes())
+            canary.write_bytes(b"test")
+
+    thread = Decoder()
+    inbox = isolate(root / "inbox", stage)
+    clip = inbox / (
+        json.loads((inbox / "tasks.json").read_bytes())[0]["media_sha256"] + ".video"
+    )
+    with pytest.raises(PermissionError):
+        canary.write_bytes(b"test")
+    with pytest.raises(PermissionError):
+        external.read_bytes()
+    thread.start()
+    assert thread.wait(20000)
+    assert observations == [160, b"synthetic permission probe"]
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows 令牌范围")
+def test_native_scope(tmp_path):
+    import multiprocessing as mp
+
+    manifest = make(tmp_path)
+    tasks = tmp_path / "index"
+    tasks.write_text(json.dumps(blind_tasks(manifest)))
+    bind(tmp_path / "inbox", tasks)
+    child = mp.get_context("spawn").Process(target=_native_scope, args=(tmp_path,))
+    child.start()
+    try:
+        child.join(45)
+        assert child.exitcode == 0
+        assert (tmp_path / "outside-write").read_bytes() == b"test"
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+        child.close()

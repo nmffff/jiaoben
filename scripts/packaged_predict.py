@@ -29,7 +29,21 @@ def smoke(command: list[str], output: Path) -> None:
         bind(inbox, next(results.glob("blind-*/tasks.json")))
         answers = manifest.parent.rename(base / "closed")
         if sys.platform == "win32":
-            invoke("--predict", inbox, "--restrict-files")
+            refused = subprocess.run(
+                [
+                    *command,
+                    "--predict",
+                    str(inbox),
+                    "--restrict-files",
+                    "--out",
+                    str(results),
+                ],
+                cwd=td,
+                timeout=30,
+            )
+            if refused.returncode != 2 or any(results.glob("predict-*")):
+                raise RuntimeError("必须在预测前拒绝不支持的整进程隔离")
+            invoke("--predict", inbox, "--windows-thread-limits")
         else:
             invoke("--predict", inbox)
         answers.rename(manifest.parent)
