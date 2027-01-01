@@ -56,3 +56,64 @@ def test_geometry_during_capture(monkeypatch):
         capture.ImageGrab, "grab", lambda **_: SimpleNamespace(size=(120, 80))
     )
     assert Monitor().capture("synthetic") == ("geometry_changed", None)
+
+
+def test_guarded_route(tmp_path, monkeypatch):
+    import sys
+
+    from main import main
+
+    calls = []
+
+    def capture(self, title):
+        calls.append(title)
+        return "active", np.zeros((64, 64, 3), np.uint8)
+
+    monkeypatch.setattr(Monitor, "capture", capture)
+    cancel = tmp_path / "stop"
+    args = [
+        "main",
+        "--guard-simulation",
+        "fixture",
+        "--cancel-file",
+        str(cancel),
+        "--out",
+        str(tmp_path / "run"),
+    ]
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit):
+        main()
+    assert not calls
+    args.append("--allow-read-only-capture")
+
+    def interrupted(self, title):
+        cancel.touch()
+        return capture(self, title)
+
+    monkeypatch.setattr(Monitor, "capture", interrupted)
+    assert main() == 1
+    import json
+
+    report = json.loads((tmp_path / "run/report.json").read_bytes())
+    assert report["state"] == "cancelled" and not report["actions"]
+    assert calls == ["fixture"] and not (tmp_path / "run/last.png").exists()
+
+
+def test_guard_cancels_delayed_motion():
+    from types import SimpleNamespace
+
+    from gva.capture import guarded_simulation
+    from gva.core import create
+
+    agent = create()
+    agent.port.latency = 2
+    agent.config["interval_ms"] = 1
+    frames = iter([("active", np.zeros((10, 10, 3))), ("unfocused", None)])
+    guarded_simulation(
+        agent,
+        "fixture",
+        lambda: False,
+        monitor=SimpleNamespace(capture=lambda _: next(frames)),
+    )
+    assert agent.state == "safety_stop" and agent.port.queued is None
+    assert agent.actions[-1]["event"] == "unfocused"

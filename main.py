@@ -28,6 +28,14 @@ def main():
     mode.add_argument("--gui-smoke", action="store_true")
     mode.add_argument("--simulate", action="store_true")
     mode.add_argument(
+        "--guard-simulation",
+        metavar="TITLE",
+        help="仅授权窗口状态约束合成模拟，需 --allow-read-only-capture",
+    )
+    p.add_argument(
+        "--allow-read-only-capture", action="store_true", help="明确许可只读窗口采样"
+    )
+    mode.add_argument(
         "--codec-probe", action="store_true", help="核对 Windows 目录包实际加载的解码库"
     )
     mode.add_argument(
@@ -194,13 +202,28 @@ def main():
         )
         print(folder)
         return int(any("error" in row for row in summary))
-    elif args.simulate:
+    elif args.simulate or args.guard_simulation is not None:
+        if args.guard_simulation is not None:
+            if (
+                not args.allow_read_only_capture
+                or not args.guard_simulation.strip()
+                or not args.cancel_file
+            ):
+                p.error("需完整标题、--allow-read-only-capture 和 --cancel-file")
         from gva.recovery import attach
 
         a = create(args.route, args.config)
         attach(a, args.out)
-        while a.state == "running":
-            a.tick()
+        if args.guard_simulation is None:
+            while a.state == "running":
+                a.tick()
+        else:
+            from gva.capture import guarded_simulation
+
+            try:
+                guarded_simulation(a, args.guard_simulation, args.cancel_file.exists)
+            except KeyboardInterrupt:
+                a.stop("cancelled")
         a.save(args.out)
         print(a.state, a.results, args.out)
         return int(

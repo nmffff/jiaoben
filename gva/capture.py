@@ -94,3 +94,36 @@ class Monitor:
             return self.classify(img, monotonic()), img
         finally:
             dpi(previous)
+
+
+def guarded_simulation(
+    agent, title: str, cancel, *, monitor: Monitor | None = None, wait=None
+) -> None:
+    """仅用窗口状态约束内置模拟时钟。窗口像素不进入路线、日志或动作。"""
+    from time import sleep
+
+    from .core import World
+
+    if type(agent.port) is not World or not title.strip() or "\x00" in title:
+        raise ValueError("仅支持内置模拟和完整窗口标题")
+    monitor = monitor or Monitor()
+    wait = wait or sleep
+    while agent.state == "running":
+        if cancel():
+            agent.stop("cancelled")
+            break
+        try:
+            state, frame = monitor.capture(title)
+            if state == "active" and frame is None:
+                state = "lost"
+            del frame
+        except Exception:
+            state = "capture_error"
+        if cancel():
+            agent.stop("cancelled")
+            break
+        agent.tick(observation_status=state)
+        if agent.state == "running":
+            deadline = monotonic() + agent.config["interval_ms"] / 1000
+            while (remaining := deadline - monotonic()) > 0 and not cancel():
+                wait(min(remaining, 0.05))
