@@ -47,3 +47,8 @@ CI 的 minimal-codecs 作业扩展同一锁定的 FFmpeg 8.0.1 配置，额外�
 单独验证 PyAV 回放和分析、预测、GUI，再通过 PyInstaller 创建临时目录包。验证进程检查镜像范围、每个实载库的 SHA-256 与构建摘要，并执行合成编解码、GUI 窗口与预测评分入口。Windows-candidate-evidence 只提供核验报告、依赖清单、测试结果及部分许可文本。目录包本身不上传。单独的 Windows-minimal-audit 只证明库级检查，必须同时核对候选目录验证结果。
 
 精简候选仅包含 MJPEG 编码能力，未验证需要 MPEG-4 编码器的测试生成器。没有排除 OpenCV 内部的另一套视频后端，也未审完所有运行库、嵌入组件和再分发义务。不得用候选报告为默认包背书。
+
+## 0.9.1 OpenCV 分项证据
+默认包 notices/opencv.json 记录冻结程序的 cv2.getBuildInformation 视频段与完整字符串摘要、强制 CAP_FFMPEG 解码原创 AVI 的结果、实载路径和摘要、相关 PE 普通及延迟导入。PE 解析由构建端 PyInstaller 依赖 pefile 执行。Windows 默认包保留 opencv-python-headless 4.12.0.88 的预编译插件。构建源码参考 https://github.com/opencv/opencv-python 和 https://github.com/opencv/opencv/tree/4.12.0 ，尚未逐文件核验对应源码。
+
+独立目录包构建后移出 opencv_videoio_ffmpeg*.dll 并记录摘要，重新生成清单。verified.json 须单独核实 PyAV 七个 DLL 摘要与 OpenCV FFmpeg 不可用，合成回放和预测走 PyAV。构建字符串仍可显示 YES。候选证据归档轮子 LICENSE、LICENSE-3RD-PARTY 与版本表。默认包和候选均不据此推断静态编码器、DirectShow、Media Foundation、系统 DLL 或所有动态加载路径已审清。尚需审查运行库分发权和从对应源码重链接替换的能力。
