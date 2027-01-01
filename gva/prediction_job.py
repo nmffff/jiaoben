@@ -27,7 +27,7 @@ def _worker(
 
             from .restrict import restrict_files
 
-            import_module("av.subtitles")
+            import_module("av.subtitles.stream")
             restrict_files(root, stage)
         budget = OUTPUT_LIMIT
         count = 0
