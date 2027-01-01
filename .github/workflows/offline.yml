@@ -38,7 +38,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: reports-${{ matrix.os }}
-          path: runs/
+          path: runs/demo/report.json
       - if: runner.os == 'Windows'
         run: |
           python -m pip install pyinstaller==6.16.0
@@ -72,15 +72,8 @@ jobs:
         with:
           name: Windows-native-smoke
           path: |
-            runs/native/
-            runs/native-prediction/
+            runs/native-prediction/score.json
             dist/GameVisionAgent/notices/opencv.json
-      - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v6
-        with:
-          name: GameVisionAgent-Windows-x64
-          path: dist/GameVisionAgent/
-          include-hidden-files: true
       - name: Rebuild with alternative PyAV and verify loaded decoder
         if: runner.os == 'Windows'
         run: |
@@ -148,9 +141,12 @@ jobs:
         with:
           name: Windows-candidate-evidence
           path: |
-            candidate-report/*.json
-            candidate-report/*.xml
-            candidate-report/*.txt
-            candidate-report/*.LGPLv2.1
+            candidate-report/verified.json
+            candidate-report/score.json
+            candidate-report/playback.json
+            candidate-report/pe-graph.json
+            candidate-report/link-inputs.json
+            candidate-report/versions.json
+            candidate-report/binary-audit.json
             candidate-report/codec-probe/codec.json
           if-no-files-found: error
