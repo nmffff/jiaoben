@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from .core import ROOT, create
 from .display import Preview, follow_screen
-from .jobs import analyze_job
+from .jobs import analyze_job, digest
 from .player import Decoder, Player
 from .recovery import attach
 from .video import sample
@@ -38,8 +39,8 @@ class Worker(QThread):
     def run(self):
         try:
             r = analyze_job(self.src, self.folder, self.size, self.cancel)
-            if r["exported"]:
-                self.exported.emit(str(self.folder / "route.json"))
+            self.evidence = r["evidence"]
+            self.exported.emit(str(self.folder / "route.json"))
             d = r["diagnostics"]
             self.done.emit(
                 f"时间戳修正 {d['missing'] + d['repeated'] + d['backward']} · 未保存缩略图 {r['skipped_images']} · "
@@ -64,6 +65,7 @@ class Window(QWidget):
         self.config, self.output = config, output
         self.settings = settings
         self.agent = self.worker = None
+        self.example_path = None
         self.setWindowTitle("GameVisionAgent · 离线实验室")
         self.resize(900, 700)
         self.setStyleSheet("""QWidget{background:#101924;color:#e2edf7;font:15px "Microsoft YaHei UI"}
@@ -169,12 +171,40 @@ class Window(QWidget):
         try:
             path = sample(self.output() / "sample")
             self.source.setText(str(path))
+            self.example_path = str(path)
+            self.example_sha = digest(path)
             self.route.setText(str(ROOT / "routes/demo.json"))
             self.log.appendPlainText("示例已生成，可点本地回放或分析视频。")
         except Exception as exc:
             self.log.appendPlainText(str(exc))
 
     def load_result(self):
+        if not self.use_result.isEnabled():
+            return
+        if self.direct:
+            try:
+                from .workbench import checked
+
+                checked(
+                    self.worker.folder, "route.json", self.worker.evidence["route.json"]
+                )
+            except (OSError, ValueError):
+                self.log.appendPlainText("候选已变化，请重新分析")
+                return
+        if not self.direct:
+            from .workbench import Workbench
+
+            try:
+                dialog = Workbench(self.worker.folder, self.worker.evidence, self)
+                self.pause()
+                accepted = dialog.exec()
+                dialog.deleteLater()
+                if not accepted or not dialog.result_path:
+                    return
+                self.result_path = str(dialog.result_path)
+            except (OSError, ValueError, KeyError) as exc:
+                self.log.appendPlainText(f"复核失败 · {exc}")
+                return
         self.route.setText(self.result_path)
         self.log.appendPlainText("已载入分析路线，下次开始任务生效。")
 
@@ -183,6 +213,12 @@ class Window(QWidget):
             self.sender() is self.worker
             and self.source.text().strip() == self.worker.src
         ):
+            self.direct = (
+                self.worker.src == self.example_path
+                and self.worker.evidence["media"] == self.example_sha
+                and "route.json" in self.worker.evidence
+            )
+            self.use_result.setText("载入分析路线" if self.direct else "复核关键帧")
             self.result_path = path
             self.use_result.setEnabled(True)
 
@@ -200,6 +236,19 @@ class Window(QWidget):
         if self.worker and self.worker.isRunning():
             return
         try:
+            src = self.source.text().strip()
+            if not src:
+                raise ValueError("请先选择已授权素材")
+            if (
+                src != self.example_path or digest(Path(src)) != self.example_sha
+            ) and QMessageBox.question(
+                self,
+                "素材许可",
+                "确认有权读取、分析并保存本次素材的关键帧和候选路线？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            ) != QMessageBox.Yes:
+                return
             size = create(Path(self.route.text()), self.config).route.size
             self.worker = Worker(self.source.text().strip(), self.output(), size)
             self.use_result.setEnabled(False)
