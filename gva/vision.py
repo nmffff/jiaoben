@@ -1,6 +1,7 @@
 """仅做离线证据提取，不发送操作。所有坐标为像素。"""
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from math import atan2, degrees, hypot
@@ -429,12 +430,29 @@ def detect(
 
 
 def classify_icons(
-    image: np.ndarray, templates: dict[str, np.ndarray]
+    image: np.ndarray, templates: dict[str, np.ndarray], *, parallel: bool = False
 ) -> list[tuple[str, Detection]]:
     """若两个类别在同一位置给出接近的响应，则拒绝该目标。"""
-    hits = [
-        (name, hit) for name, icon in templates.items() for hit in detect(image, icon)
-    ]
+    # 类别间独立搜索，按原顺序合并。限制并发及临时相关矩阵大小。
+    if (
+        parallel
+        and 2 <= len(templates) <= 4
+        and image.size <= 256 * 256
+        and all(icon.nbytes <= 4096 for icon in templates.values())
+    ):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            batches = pool.map(lambda icon: detect(image, icon), templates.values())
+            hits = [
+                (name, hit)
+                for name, batch in zip(templates, batches, strict=True)
+                for hit in batch
+            ]
+    else:
+        hits = [
+            (name, hit)
+            for name, icon in templates.items()
+            for hit in detect(image, icon)
+        ]
     return [
         (name, hit)
         for name, hit in hits

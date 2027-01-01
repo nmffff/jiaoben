@@ -98,3 +98,13 @@ def test_local_backend_restored():
             assert cv2.ipp.useIPP() == before
     finally:
         cv2.ipp.setUseIPP(original)
+
+
+def test_parallel_order_and_tie():
+    from scripts.icon_trials import icons
+
+    library = icons()
+    image = np.hstack([library["gem"], library["box"]])
+    assert classify_icons(image, library, parallel=True) == classify_icons(
+        image, library, parallel=False
+    )
