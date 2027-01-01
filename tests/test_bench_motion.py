@@ -25,7 +25,10 @@ def test_preflight(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
-def test_timeout_cleanup(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "failure", [subprocess.TimeoutExpired, subprocess.CalledProcessError]
+)
+def test_timeout_cleanup(tmp_path, monkeypatch, failure):
     pytest.importorskip("resource")
     sibling = tmp_path / "motion.mp4"
     sibling.write_bytes(b"keep")
@@ -35,10 +38,12 @@ def test_timeout_cleanup(tmp_path, monkeypatch):
 
     def timeout(cmd, **kwargs):
         Path(cmd[-1]).write_bytes(b"partial")
-        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        if failure is subprocess.CalledProcessError:
+            raise failure(1, cmd)
+        raise failure(cmd, kwargs["timeout"])
 
     monkeypatch.setattr(bench.subprocess, "run", timeout)
-    with pytest.raises(subprocess.TimeoutExpired):
+    with pytest.raises(failure):
         bench.main(["--work-dir", str(tmp_path)])
     assert list(tmp_path.iterdir()) == [sibling]
     assert sibling.read_bytes() == b"keep"

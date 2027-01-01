@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .dataset import require
 from .scoring import _unique
+from .view import View
 
 
 def label(value: object) -> bool:
@@ -167,11 +168,166 @@ class Session:
         )
 
 
+def visual_rows(data):
+    """仅用归一化参考图坐标判断地标。加载与收集由模拟器独立提供。"""
+    require(
+        set(data)
+        == {"schema", "nodes", "observations", "source_id", "media_sha256", "zones"}
+        and label(data["source_id"]),
+        "视觉路线字段",
+    )
+    digest = data["media_sha256"]
+    require(
+        isinstance(digest, str)
+        and len(digest) == 64
+        and all(c in "0123456789abcdef" for c in digest),
+        "媒体摘要",
+    )
+    zones = data["zones"]
+    require(isinstance(zones, list) and 1 <= len(zones) <= 256, "参照区域")
+    seen = set()
+    for zone in zones:
+        require(
+            isinstance(zone, dict) and set(zone) == {"map", "floor", "landmark", "box"},
+            "区域字段",
+        )
+        key = tuple(zone[k] for k in ("map", "floor", "landmark"))
+        require(all(map(label, key)) and key not in seen, "重复或未知地标")
+        seen.add(key)
+        box = zone["box"]
+        require(
+            isinstance(box, list)
+            and len(box) == 4
+            and all(type(x) in (int, float) for x in box)
+            and 0 <= box[0] < box[2] <= 1
+            and 0 <= box[1] < box[3] <= 1,
+            "区域边界",
+        )
+    layout = None
+    for event in data["observations"]:
+        require(
+            isinstance(event, dict)
+            and set(event) == {"prediction", "trace", "feedback"},
+            "观测字段",
+        )
+        p, t, f = event["prediction"], event["trace"], event["feedback"]
+        require(
+            isinstance(p, dict)
+            and set(p) == {"source_id", "media_sha256", "ms", "pose", "chests"}
+            and isinstance(t, dict)
+            and isinstance(f, dict),
+            "预测格式",
+        )
+        ms = p["ms"]
+        require(
+            p["media_sha256"] == t.get("media_sha256") == digest
+            and type(ms) is int
+            and type(t.get("ms")) is int
+            and ms == t["ms"]
+            and p["source_id"] == t.get("source_id") == data["source_id"],
+            "观测对齐",
+        )
+        anchor = t.get("anchor")
+        require(
+            isinstance(anchor, list)
+            and len(anchor) == 2
+            and all(type(v) in (int, float) and 0 <= v < 1 for v in anchor),
+            "缺少角色锚点",
+        )
+        current = (anchor, t.get("frame_size"), t.get("roi"), t.get("size"))
+        frame = current[1]
+        require(
+            isinstance(frame, list)
+            and len(frame) == 2
+            and all(type(x) is int and 0 < x <= 16384 for x in frame),
+            "帧尺寸",
+        )
+        View.parse(
+            *frame,
+            {
+                f"{frame[0]}x{frame[1]}": dict(
+                    anchor=anchor, roi=current[2], size=current[3]
+                )
+            },
+        )
+        require(layout is None or current == layout, "布局变化")
+        layout = current
+        require(
+            "pose_score" in t
+            and isinstance(p["chests"], list)
+            and len(p["chests"]) <= 256
+            and all(
+                isinstance(c, list)
+                and len(c) == 2
+                and all(type(x) in (int, float) and 0 <= x < 1 for x in c)
+                for c in p["chests"]
+            ),
+            "预测证据字段",
+        )
+        pose = p["pose"]
+        score = t.get("pose_score")
+        if pose is None:
+            require(
+                t.get("status") == "unresolved"
+                and score is None
+                and f in ({}, {"state": "loading"}),
+                "丢失时反馈冲突",
+            )
+            yield dict(ms=ms, state=f.get("state", "lost"))
+            continue
+        require(
+            isinstance(pose, dict)
+            and set(pose) == {"map", "floor", "position"}
+            and t.get("status") == "accepted"
+            and type(score) in (int, float)
+            and 0 <= score <= 1,
+            "定位证据",
+        )
+        point = pose["position"]
+        require(
+            isinstance(point, list)
+            and len(point) == 2
+            and all(type(x) in (int, float) and 0 <= x < 1 for x in point),
+            "参考图位置",
+        )
+        x, y = point
+        hits = [
+            z
+            for z in zones
+            if (pose["map"], pose["floor"]) == (z["map"], z["floor"])
+            and z["box"][0] <= x < z["box"][2]
+            and z["box"][1] <= y < z["box"][3]
+        ]
+        require(
+            len(hits) == 1
+            and (
+                not f
+                or (
+                    set(f) == {"target", "outcome"}
+                    and label(f["target"])
+                    and f["outcome"] in ("collected", "already_open")
+                )
+            ),
+            "地标或反馈不明确",
+        )
+        yield dict(
+            ms=ms,
+            state="active",
+            area=pose["map"],
+            floor=pose["floor"],
+            landmark=hits[0]["landmark"],
+            score=score,
+            **f,
+        )
+
+
 def replay(path: Path) -> dict:
     require(path.stat().st_size <= 8 * 1024**2, "观测文件过大")
     data = json.loads(path.read_bytes(), object_pairs_hook=_unique)
+    visual = isinstance(data, dict) and data.get("schema") == "visual-itinerary-v1"
     require(
-        set(data) == {"schema", "nodes", "observations"}
+        visual
+        or set(data) == {"schema", "nodes", "observations"}
         and data["schema"] == "synthetic-itinerary-v1",
         "仅接受模拟观测格式",
     )
@@ -180,7 +336,7 @@ def replay(path: Path) -> dict:
         "观测上限",
     )
     session = Session([Node(**item) for item in data["nodes"]])
-    for row in data["observations"]:
+    for row in visual_rows(data) if visual else data["observations"]:
         require(session.state == "running", "终态后仍有观测")
         session.observe(**row)
     result = session.report()

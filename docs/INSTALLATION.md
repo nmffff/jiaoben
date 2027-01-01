@@ -43,3 +43,6 @@ Windows 可选 --predict 输入目录 --restrict-files，输出使用单独的 -
 Windows --restrict-files 在工作进程进入预测前加入 Job Object，单进程，进程提交内存上限 2 GiB。最后一个作业句柄关闭时终止作业。主读写线程和专门的辅助探针线程分别安装受限令牌。Job 本身不提供文件白名单，原生库自行创建的线程和网络未被同等隔离。设置失败直接中止，不能用于执行不可信代码。
 
 `GameVisionAgent.exe --check-playback A.mp4 B.mkv C.avi --out runs/playcheck` 通过 GUI 解码管线无声读取有权处理的本地文件。使用新输出目录，整批成功写入 playback.json。此命令不保存视频画面。
+
+### 离线视觉节点
+用 `python main.py --itinerary visual.json --out runs`。示例构造见 tests/test_itinerary.py 的 visual_fixture 和 tests/test_view.py 的 test_wide。根字段 schema 取 visual-itinerary-v1，nodes 沿用 routes/itinerary.json，source_id 和 media_sha256 绑定同一来源。zones 每项含 map、floor、landmark、box，矩形为参考图归一化左上和右下坐标，左闭右开。observations 逐项填 prediction（predictions.json 单行）、trace（trace.json 中对应 frames 项）与 feedback（通常为空对象，模拟加载用 {"state":"loading"}，模拟收集用 {"target":"B","outcome":"collected"}）。要求固定视图和显式角色锚点，定位分数至少 0.9 且双帧确认。仅校验输入一致性，不能认证原媒体或从图标推断收集。文件上限 8 MiB。

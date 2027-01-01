@@ -101,6 +101,19 @@ class Latest:
             self.lock.release()
 
 
+def layout_key(window):
+    screen = window.screen()
+    if screen is None:
+        return None
+    return (
+        screen.name(),
+        screen.geometry().getRect(),
+        window.geometry().getRect(),
+        window.devicePixelRatioF(),
+        screen.logicalDotsPerInch(),
+    )
+
+
 def fixture(name: str, messages, stop) -> None:
     app = QApplication([])
     window = QLabel()
@@ -118,7 +131,14 @@ def fixture(name: str, messages, stop) -> None:
         api = ctypes.WinDLL("user32")
         api.GetWindow.restype = api.GetForegroundWindow.restype = wt.HWND
 
+    layout = layout_key(window)
+    invalid = False
+
     def state():
+        nonlocal invalid
+        invalid = invalid or layout is None or layout_key(window) != layout
+        if invalid:
+            return "布局变化"
         if int(window.winId()) != identity:
             return "身份变化"
         return visible(api, identity, pid) if api else "系统不支持"
@@ -219,6 +239,9 @@ class PreviewDialog(QDialog):
             self.shutdown(reason="通道中断")
             return
         self.view.clear()
+        if status == "布局变化":
+            self.shutdown(reason="布局变化，需重新授权")
+            return
         if (
             pid != self.process.pid
             or not handle

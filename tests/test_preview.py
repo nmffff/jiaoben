@@ -81,3 +81,28 @@ def test_settings(tmp_path):
     assert second.settings.allKeys() == ["interval"]
     second.close()
     app.processEvents()
+
+
+def test_layout_invalidates():
+    from gva.preview import layout_key
+
+    app = QApplication.instance() or QApplication([])
+    panel = PreviewDialog()
+    key = layout_key(panel)
+    panel.resize(panel.width() + 80, panel.height())
+    assert key != layout_key(panel)
+    panel.process = SimpleNamespace(
+        pid=55, is_alive=lambda: True, join=lambda _: None, kill=lambda: None
+    )
+    panel.stop = mp.Event()
+    panel.messages = Latest(mp.get_context("spawn"))
+    panel.deadline = time.monotonic() + 1
+    panel.identity = None
+    panel.consent.setChecked(True)
+    for state in ("可见", "布局变化"):
+        panel.messages.put(55, 33, time.monotonic(), state, bytes(W * H * 3))
+        panel.poll()
+        assert (panel.view.original is not None) == (state == "可见")
+    assert panel.process is None and not panel.consent.isChecked()
+    panel.close()
+    app.processEvents()

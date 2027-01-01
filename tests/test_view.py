@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from gva.itinerary import replay
 from gva.predict import predict
 from gva.scoring import blind_tasks, score
 from gva.view import View, calibration
@@ -40,6 +41,35 @@ def test_wide(tmp_path):
         [100 * 140 / 480 + 1, 100 * 122 / 360 - 1], abs=0.5
     )
     assert all(t["plane_xy"] is None for t in trace["frames"][3:])
+
+    route = tmp_path / "visual.json"
+    route.write_text(
+        json.dumps(
+            dict(
+                schema="visual-itinerary-v1",
+                source_id="s1",
+                media_sha256=rows[0]["media_sha256"],
+                nodes=[
+                    dict(kind="landmark", area="scene-0", floor="1", landmark="entry")
+                ],
+                zones=[
+                    dict(
+                        map="scene-0",
+                        floor="1",
+                        landmark="entry",
+                        box=[0.2, 0.25, 0.5, 0.45],
+                    )
+                ],
+                observations=[
+                    dict(prediction=rows[i], trace=trace["frames"][i], feedback={})
+                    for i in range(2)
+                ],
+            )
+        )
+    )
+    report = replay(route)
+    assert report["confirmed"] == 0 and report["state"] == "incomplete"
+    assert [e["reason"] for e in report["events"]] == ["low_score"] * 2
 
 
 def test_rotated_anchor():

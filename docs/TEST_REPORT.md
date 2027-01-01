@@ -208,3 +208,6 @@ python -m scripts.bench_stream --uhd 实测 3840×2160、1 fps、7200 帧独立 
 - d8b9542 的 Offline 53098795554 通过，公开上传限指定 JSON，保留 EXE 构建及运行验证。旧产物未变。下载受限，未解压复核。
 - Linux 执行 `python -m scripts.bench_motion --seconds 7200 --check-only`，预估需 41,743,718,400 字节，可用约 3.64 GB，退出 1，未编码。可用 --work-dir 选择磁盘，--reserve-mib 最低 900。预算沿用五分钟上限按时长放大，不保证运行中磁盘无竞争。
 - tests/test_bench_motion.py 两项通过，覆盖不足拒绝、预留边界、模拟编码超时清理和同名邻文件保护。未验证强杀、断电回收或两小时全帧分析。
+
+### 视觉节点与预览失效
+Linux 离屏执行 python -m pytest -q tests/test_{preview,itinerary,bench_motion}.py tests/test_view.py::test_wide，19 项通过。原创宽幅视频前两帧实际预测低于 0.9，均请求重定位，确认 0 个节点。独立模拟跨层、已开、丢失恢复、收集共确认 4 节点，新增收集 1。布局变化清空预览并撤销同意。模拟编码失败与超时均清理本次暂存，保留同名邻文件。未实测断电、混合 DPI、授权实录或实机。
