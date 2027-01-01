@@ -144,7 +144,19 @@ def isolate(root: Path, stage: Path) -> Path:
     inbox = inbox.resolve(strict=True)
     for item in inbox.iterdir():
         require(item.resolve(strict=True).parent == inbox, "隔离副本目录变化")
+    from concurrent.futures import ThreadPoolExecutor
+
+    # 工作线程不自动继承调用线程令牌，必须在读取文件前显式降权。
+    with ThreadPoolExecutor(
+        max_workers=1, initializer=lower_thread, initargs=(sid,)
+    ) as pool:
+        pool.submit(verify_access, inbox, probe).result(timeout=15)
     lower_thread(sid)
+    verify_access(inbox, probe)
+    return inbox
+
+
+def verify_access(inbox: Path, probe: Path) -> None:
     # 先测试可读与拒绝边界，任何异常都终止本次预测。
     for file, mode in (
         (probe, "rb"),
@@ -163,4 +175,3 @@ def isolate(root: Path, stage: Path) -> Path:
         "Windows restricted I/O: denied external read, input append and creation",
         flush=True,
     )
-    return inbox

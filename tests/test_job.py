@@ -207,3 +207,53 @@ def test_publish_without_staging_permissions(tmp_path):
             target = fresh_output(stage)
             assert (target / "rows").read_bytes() == b"[]"
             assert not (target / "rows").samefile(stage / "rows")
+
+
+def _attempt_descendant(ready, result):
+    import subprocess
+    import sys
+
+    if ready.wait(15):
+        try:
+            subprocess.run([sys.executable, "-c", "pass"], timeout=5, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            result.value = 1
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows Job Object")
+def test_job_denies_descendant():
+    import multiprocessing as mp
+
+    from gva.winjob import Budget
+
+    ctx = mp.get_context("spawn")
+    ready = ctx.Event()
+    result = ctx.RawValue("b", 0)
+    child = ctx.Process(target=_attempt_descendant, args=(ready, result))
+    child.start()
+    job = Budget(child.sentinel)
+    try:
+        ready.set()
+        child.join(25)
+        assert child.exitcode == 0 and result.value == 1
+    finally:
+        job.close()
+        child.join(5)
+
+
+def _abrupt_exit(*args):
+    import os
+
+    (args[2] / "rows").write_bytes(b"unfinished")
+    os._exit(7)
+
+
+def test_abrupt_exit_cleanup(tmp_path, monkeypatch):
+    from gva import prediction_job
+
+    monkeypatch.setattr(prediction_job, "_worker", _abrupt_exit)
+    out = tmp_path / "out"
+    out.mkdir()
+    with pytest.raises(ValueError, match="异常退出"):
+        run_prediction(tmp_path, None, out, 30, None)
+    assert list(tmp_path.iterdir()) == [out] and not list(out.iterdir())

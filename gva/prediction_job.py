@@ -19,10 +19,12 @@ OUTPUT_LIMIT = 32 * 1024**2
 
 
 def _worker(
-    root: Path, model: Path | None, stage: Path, restricted: bool = False
+    root: Path, model: Path | None, stage: Path, restricted: bool = False, gate=None
 ) -> None:
     phase = "setup"
     try:
+        if gate is not None:
+            require(gate.wait(30), "进程边界未就绪")
         cv2.setNumThreads(1)
         if restricted:
             # PyAV 首次打开容器时延迟导入字幕注册模块，先加载可信运行时代码。
@@ -141,11 +143,20 @@ def run_prediction(
     with TemporaryDirectory(dir=folder.parent) as tmp:
         stage = Path(tmp) / "result"
         stage.mkdir(mode=0o700)
-        process = mp.get_context("spawn").Process(
-            target=_worker, args=(root, model, stage, restricted)
+        ctx = mp.get_context("spawn")
+        gate = ctx.Event() if restricted and sys.platform == "win32" else None
+        budget = None
+        process = ctx.Process(
+            target=_worker, args=(root, model, stage, restricted, gate)
         )
         process.start()
         try:
+            if gate is not None:
+                from .winjob import Budget
+
+                budget = Budget(process.sentinel)
+                check()
+                gate.set()
             next_disk_check = 0.0
             while process.is_alive():
                 if (
@@ -178,6 +189,8 @@ def run_prediction(
                 folder.mkdir(exist_ok=True)
                 raise
         finally:
+            if budget is not None:
+                budget.close()
             if process.is_alive():
                 process.terminate()
                 process.join(0.5)
