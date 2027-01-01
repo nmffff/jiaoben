@@ -28,7 +28,9 @@ def smoke(command: list[str], output: Path) -> None:
         invoke("--blind-tasks", manifest)
         bind(inbox, next(results.glob("blind-*/tasks.json")))
         answers = manifest.parent.rename(base / "closed")
-        invoke("--predict", inbox)
+        invoke(
+            "--predict", inbox, "--restrict-files"
+        ) if sys.platform == "win32" else invoke("--predict", inbox)
         answers.rename(manifest.parent)
         invoke("--score", manifest, next(results.glob("predict-*/predictions.json")))
         report = json.loads(

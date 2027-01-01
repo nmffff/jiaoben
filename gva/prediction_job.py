@@ -58,7 +58,7 @@ def _worker(
 
             def emit(row: dict, detail: dict) -> None:
                 nonlocal count
-                if count % 64 == 0:
+                if count % 64 == 0 and not (restricted and sys.platform == "win32"):
                     reserve(stage, budget)
                 sep = b"," if count else b""
                 write(rows, sep + encode(row))
@@ -71,6 +71,13 @@ def _worker(
             write(rows, b"]")
             write(trace, b"]," + encode(meta)[1:])
     except Exception as exc:
+        frame = exc.__traceback__
+        locations = []
+        while frame:
+            locations.append(
+                f"{Path(frame.tb_frame.f_code.co_filename).name}:{frame.tb_lineno}"
+            )
+            frame = frame.tb_next
         msg = (
             str(exc)
             if isinstance(exc, ValueError) and str(exc).startswith("数据准入失败")
@@ -78,6 +85,7 @@ def _worker(
             + type(exc).__name__
             + f" ({getattr(exc, 'winerror', 0)})"
         )
+        msg += " " + " > ".join(locations[-5:])
         (stage / "error").write_text(msg[:256], encoding="utf8")
 
 
@@ -109,7 +117,15 @@ def run_prediction(
         )
         process.start()
         try:
+            next_disk_check = 0.0
             while process.is_alive():
+                if (
+                    restricted
+                    and sys.platform == "win32"
+                    and time.monotonic() >= next_disk_check
+                ):
+                    reserve(folder, OUTPUT_LIMIT)
+                    next_disk_check = time.monotonic() + 0.5
                 check()
                 process.join(0.05)
             check()

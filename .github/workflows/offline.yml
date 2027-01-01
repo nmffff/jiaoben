@@ -42,7 +42,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: |
           python -m pip install pyinstaller==6.16.0
-          python -m PyInstaller --noconfirm --windowed --name GameVisionAgent --add-data routes:routes --add-data config:config main.py
+          python -m PyInstaller --noconfirm --windowed --hidden-import av.subtitles.stream --name GameVisionAgent --add-data routes:routes --add-data config:config main.py
           python scripts/notices.py dist/GameVisionAgent
           if ($LASTEXITCODE) { throw "default probe failed" }
           python -m scripts.windows_candidate default dist/GameVisionAgent
@@ -138,8 +138,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $env:Path = "$PWD\mini;$env:Path"
-          isolated\Scripts\python -m pytest -q tests/test_video.py::test_roundtrip tests/test_video.py::test_cut tests/test_predict.py tests/test_gui.py tests/test_job.py tests/test_capture.py tests/test_codecs.py --junitxml=candidate-report/tests.xml
-          isolated\Scripts\python -m PyInstaller --clean --noconfirm --windowed --name GameVisionAgent --distpath candidate --add-data routes:routes --add-data config:config --add-binary 'mini/*.dll:.' main.py
+          isolated\Scripts\python -m pytest -q tests/test_video.py::test_roundtrip tests/test_video.py::test_cut tests/test_predict.py tests/test_gui.py tests/test_job.py tests/test_workbench.py tests/test_preview.py tests/test_capture.py tests/test_codecs.py --junitxml=candidate-report/tests.xml
+          isolated\Scripts\python -m PyInstaller --clean --noconfirm --windowed --hidden-import av.subtitles.stream --name GameVisionAgent --distpath candidate --add-data routes:routes --add-data config:config --add-binary 'mini/*.dll:.' main.py
       - name: Check all loaded candidate modules, GUI and scoring
         run: isolated\Scripts\python -m scripts.windows_candidate verify
       - uses: actions/upload-artifact@v6
