@@ -55,6 +55,11 @@ jobs:
       - name: Verify isolated synthetic prediction in Windows package
         if: runner.os == 'Windows'
         run: python -m scripts.packaged_predict dist/GameVisionAgent/GameVisionAgent.exe runs/native-prediction/score.json
+      - name: Verify packaged signed itinerary with system OpenSSH
+        if: runner.os == 'Windows'
+        env:
+          GVA_SIGNED_CLI: dist/GameVisionAgent/GameVisionAgent.exe
+        run: python -m pytest -q tests/test_verified_route.py::test_signed_sequence
       - name: Verify packaged Windows Qt window
         if: runner.os == 'Windows'
         env:

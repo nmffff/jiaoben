@@ -262,48 +262,66 @@ def test_no_second_review(tmp_path, reviewer):
 
 
 def test_signed_sequence(tmp_path, monkeypatch):
+    import os
     import subprocess
+    from pathlib import Path
 
     from gva.plan_signature import NAMESPACE, TOOL
 
-    if not TOOL.is_file():
-        pytest.skip("缺少系统 OpenSSH")
+    external = os.environ.get("GVA_SIGNED_CLI")
     plan, manifest, inbox = sequence(tmp_path)
     key = tmp_path / "trusted"
     other = tmp_path / "other"
+    sig = tmp_path / "plan.json.sig"
+    pub = key.with_suffix(".pub")
+
+    def invoke(anchor=pub):
+        args = [
+            "--signed-itinerary",
+            *map(str, [plan, manifest, inbox, anchor, sig]),
+            "--out",
+            str(tmp_path),
+        ]
+        if external:
+            cli = Path(external).resolve(strict=True)
+            command = [sys.executable, str(cli)] if cli.suffix == ".py" else [str(cli)]
+            return subprocess.run(
+                [*command, *args], cwd=tmp_path, timeout=120, check=False
+            ).returncode
+        monkeypatch.setattr(sys, "argv", ["main", *args])
+        return main()
+
+    if not TOOL.is_file():
+        assert invoke() == 2 and not list(tmp_path.glob("itinerary-*"))
+        if external:
+            pytest.fail("缺少系统 OpenSSH，已拒绝，打包验签正例未验证")
+        pytest.skip("缺少系统 OpenSSH")
     for target in (key, other):
         subprocess.run(
             [str(TOOL), "-q", "-t", "ed25519", "-N", "", "-f", str(target)],
             check=True,
             timeout=15,
         )
-    subprocess.run(
+    signed = subprocess.run(
         [str(TOOL), "-Y", "sign", "-f", str(key), "-n", NAMESPACE, str(plan)],
-        check=True,
+        check=False,
         timeout=15,
     )
-    sig = tmp_path / "plan.json.sig"
-    pub = key.with_suffix(".pub")
-
-    def invoke(anchor=pub):
-        monkeypatch.setattr(
-            sys,
-            "argv",
-            [
-                "main",
-                "--signed-itinerary",
-                *map(str, [plan, manifest, inbox, anchor, sig]),
-                "--out",
-                str(tmp_path),
-            ],
+    if signed.returncode:
+        assert invoke() == 2 and not list(tmp_path.glob("itinerary-*"))
+        pytest.fail("系统 SSHSIG 签名不可用，拒绝验收")
+    fingerprint = (
+        subprocess.check_output(
+            [str(TOOL), "-l", "-E", "sha256", "-f", str(pub)], timeout=15
         )
-        return main()
-
+        .split()[1]
+        .decode("ascii")
+    )
     assert invoke() == 0
     report = json.loads(next(tmp_path.glob("itinerary-*/report.json")).read_bytes())
-    assert report["confirmed"] == 2 and report["signer_fingerprint"].startswith(
-        "SHA256:"
-    )
+    assert report["confirmed"] == 2 and report["state"] == "finished"
+    assert report["signer_fingerprint"] == fingerprint
+    original_report = next(tmp_path.glob("itinerary-*/report.json")).read_bytes()
     assert invoke(other.with_suffix(".pub")) == 2
     for file in (plan, manifest, inbox / "assets.json"):
         raw = file.read_bytes()
@@ -317,3 +335,6 @@ def test_signed_sequence(tmp_path, monkeypatch):
     sig.unlink()
     assert invoke() == 2
     assert len(list(tmp_path.glob("itinerary-*"))) == 1
+    assert (
+        next(tmp_path.glob("itinerary-*/report.json")).read_bytes() == original_report
+    )

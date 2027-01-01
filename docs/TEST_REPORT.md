@@ -241,3 +241,6 @@ Linux 运行 python -m pytest -qs tests/test_verified_route.py tests/test_itiner
 
 ### 0.11.6
 Linux OpenSSH 10.0p2 运行 python -m pytest -q tests/test_verified_route.py::test_signed_sequence，1 通过。临时生成两组 Ed25519 密钥，签名入口实际重算两个原创地标。错误公钥、签名内容损坏、缺失签名、计划或 manifest、assets 字节变化均返回 2，只有原始成功报告。仅验证软件，未验收外部身份、真实素材许可或 Windows 实机。
+
+### 0.11.6 打包 CLI 补测
+Linux 使用 GVA_SIGNED_CLI=main.py python -m pytest -q tests/test_verified_route.py::test_signed_sequence，独立进程专项 1 通过。Windows 工作流新增 Verify packaged signed itinerary with system OpenSSH，直接运行默认目录包 EXE。临时密钥、原创视频和输出均留在测试临时目录。检查双节点完成、系统公钥指纹一致，错钥、计划及摘要绑定文件改动、损坏或缺失签名退出 2，原报告保持不变。缺工具或不支持签名不能通过打包专项。Windows 结论须查看对应 CI 步骤，不从 Linux 推断。
