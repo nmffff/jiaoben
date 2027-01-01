@@ -62,6 +62,11 @@ jobs:
         run: |
           $p = Start-Process dist/GameVisionAgent/GameVisionAgent.exe -ArgumentList '--gui-smoke','--out','runs/native' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path runs/native/preview.png)) { throw 'native window failed' }
+      - name: Validate owned Qt preview and fail-closed states
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python -m scripts.preview_smoke
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:

@@ -59,9 +59,10 @@ class Worker(QThread):
 
 
 class Window(QWidget):
-    def __init__(self, route, config, output):
+    def __init__(self, route, config, output, settings=None):
         super().__init__()
         self.config, self.output = config, output
+        self.settings = settings
         self.agent = self.worker = None
         self.setWindowTitle("GameVisionAgent · 离线实验室")
         self.resize(900, 700)
@@ -88,6 +89,13 @@ class Window(QWidget):
         self.speed = put(QSpinBox(), 0, 3)
         self.speed.setRange(1, 10000)
         self.speed.setValue(create(route, config).config["interval_ms"])
+        if settings:
+            try:
+                ms = int(settings.value("interval", self.speed.value()))
+                if 1 <= ms <= 10000:
+                    self.speed.setValue(ms)
+            except (ValueError, TypeError, OverflowError):
+                pass
         self.source = put(QLineEdit(), 1, 0, 2)
         self.source.setPlaceholderText("仅输入有权使用的本地视频或 HTTPS 直链")
         button(
@@ -119,11 +127,34 @@ class Window(QWidget):
         self.use_result = button("载入分析路线", self.load_result, 7, 1)
         self.use_result.setEnabled(False)
         self.source.textChanged.connect(lambda: self.use_result.setEnabled(False))
-        put(QLabel("仅合成路线可载入 · 不控制游戏"), 7, 2, 2)
+        button("只读测试窗口", self.preview, 7, 2)
+        button("保存步长设置", self.save_settings, 7, 3)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.step)
         self.shortcut = QShortcut("Esc", self)
         self.shortcut.activated.connect(self.stop)
+
+    def preview(self):
+        from .preview import PreviewDialog
+
+        self.pause()
+        dialog = PreviewDialog(self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.shutdown()
+            dialog.deleteLater()
+
+    def save_settings(self):
+        if self.settings is None:
+            return
+        self.settings.setValue("interval", self.speed.value())
+        self.settings.sync()
+        self.log.appendPlainText(
+            "已保存模拟步长，不保存授权或媒体路径"
+            if not self.settings.status().value
+            else "无法保存设置"
+        )
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -252,7 +283,16 @@ class Window(QWidget):
 
 def launch(route, config, output):
     app = QApplication([])
-    window = Window(route, config, output)
+    from PySide6.QtCore import QSettings
+
+    window = Window(
+        route,
+        config,
+        output,
+        QSettings(
+            QSettings.IniFormat, QSettings.UserScope, "GameVisionAgent", "offline"
+        ),
+    )
     window.show()
     return app.exec()
 
