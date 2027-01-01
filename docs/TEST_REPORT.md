@@ -222,3 +222,6 @@ Windows 专项 test_native_scope 用独立 Qt 原生线程解码原创 MJPG 并�
 
 ### 0.11.3
 Linux 运行 python -m pytest -q tests/test_job.py tests/test_staging.py tests/test_verified_route.py，28 通过、2 项 Windows 专项跳过。实杀持锁测试进程后重启 CLI。另在临时目录注入复制失败，分别停在空目录、单件、登记不完整、发布改名一半、提交前后。已登记未提交项可回收，提交结果字节不变，截断凭据、活动锁、移动父目录、目录及锁替换、外部硬链接和未知文件拒绝。未测真实断电、完整解码进程树强杀和同权限恶意并发篡改。
+
+### 0.11.4
+Linux 运行 python -m pytest -qs tests/test_verified_route.py tests/test_itinerary.py，19 通过。原创 MJPG 384×288、10 fps，种子 382351 和 382352。留出层 garden/1 经 CLI 子进程重算，bridge 在 0、100 ms 分数 0.960630、0.963303，gate 在 200、300 ms 分数 0.964413、0.964789。两次 checkpoint 均通过原 0.9 阈值。测试未写入预测结果。第二段全遮挡时仅确认 1 个，状态 incomplete。错源、时间倒序或重叠、楼层冲突、重复或缺失地标、区域重叠、复核记录不符、预测发布前计划被改均拒绝。以上是合成参考图裁剪与模拟复核，未做外部签名和实录验收。

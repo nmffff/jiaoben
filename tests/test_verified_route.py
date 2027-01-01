@@ -15,7 +15,8 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def make(root):
+def make(root, multi=False, occluded=False):
+    seed = 382351 if multi else 947221
     inbox = root / "inbox"
     inbox.mkdir()
 
@@ -27,7 +28,7 @@ def make(root):
     sources = []
     refs = []
     for i in range(2):
-        rng = np.random.default_rng(947221 + i)
+        rng = np.random.default_rng(seed + i)
         image = cv2.GaussianBlur(
             rng.integers(0, 256, (400, 520), dtype=np.uint8), (3, 3), 0
         )
@@ -37,9 +38,12 @@ def make(root):
             str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (384, 288)
         )
         frames = []
-        for j in range(2):
-            x = 48 + 12 * j
-            writer.write(cv2.cvtColor(image[56:344, x : x + 384], cv2.COLOR_GRAY2BGR))
+        for j in range(4 if multi else 2):
+            x = 48 + 12 * j + (40 if j >= 2 else 0)
+            crop = image[56:344, x : x + 384].copy()
+            if occluded and j >= 2:
+                crop.fill(100)
+            writer.write(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
             frames.append(
                 dict(
                     reviewed=True,
@@ -51,7 +55,7 @@ def make(root):
         writer.release()
         raw = path.read_bytes()
         proof = root / f"{i}.txt"
-        proof.write_text(f"original seed {947221 + i}")
+        proof.write_text(f"original seed {seed + i}")
         sources.append(
             dict(
                 source_id=str(i),
@@ -80,7 +84,10 @@ def make(root):
     tasks = inbox / "tasks.json"
     tasks.write_text(
         json.dumps(
-            [dict(source_id="1", media_sha256=digest(raw), ms=t) for t in (0, 100)]
+            [
+                dict(source_id="1", media_sha256=digest(raw), ms=t)
+                for t in range(0, 400 if multi else 200, 100)
+            ]
         )
     )
     assets = inbox / "assets.json"
@@ -149,3 +156,106 @@ def test_verified(tmp_path, monkeypatch):
     (tmp_path / "1.avi").write_bytes(b"changed")
     with pytest.raises(ValueError, match="media"):
         verified(*args)
+
+
+def sequence(root, occluded=False):
+    plan, manifest, inbox = make(root, multi=True, occluded=occluded)
+    data = json.loads(plan.read_bytes())
+    first = {k: data.pop(k) for k in ("node", "interval", "zone")}
+    second = dict(
+        interval=[200, 300],
+        node=dict(first["node"], landmark="gate"),
+        zone=dict(first["zone"], landmark="gate", box=[0.57, 0.48, 0.63, 0.52]),
+    )
+    data.update(schema="verified-landmarks-v2", steps=[first, second])
+    approve(plan, manifest, data)
+    return plan, manifest, inbox
+
+
+def approve(plan, manifest, data):
+    audit = json.loads(manifest.read_bytes())
+    audit["sources"][1]["route_review"] = dict(
+        approved=True, reviewer="synthetic-check", steps=data["steps"]
+    )
+    manifest.write_text(json.dumps(audit))
+    data["manifest_sha256"] = digest(manifest.read_bytes())
+    plan.write_text(json.dumps(data))
+
+
+def test_sequence(tmp_path, monkeypatch):
+    args = sequence(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["main", "--verified-itinerary", *map(str, args), "--out", str(tmp_path)],
+    )
+    assert main() == 0
+    report = json.loads(next(tmp_path.glob("itinerary-*/report.json")).read_text())
+    assert report["confirmed"] == 2 and report["state"] == "finished"
+    assert [(e["ms"], e["node"], e["action"]) for e in report["events"]] == [
+        (0, 0, "confirm_again"),
+        (100, 0, "checkpoint"),
+        (200, 1, "confirm_again"),
+        (300, 1, "checkpoint"),
+    ]
+    scores = [e["trace"]["pose_score"] for e in report["observations"]]
+    print(scores)
+    assert len(scores) == 4 and min(scores) >= 0.9
+
+
+def test_invalid_sequence(tmp_path):
+    plan, manifest, inbox = sequence(tmp_path)
+    data = json.loads(plan.read_bytes())
+    a, b = data["steps"]
+    for change in [
+        dict(source_id="0"),
+        dict(steps=[a]),
+        dict(steps=[b, a]),
+        dict(steps=[a, dict(b, interval=[100, 200])]),
+        dict(steps=[a, dict(b, node=dict(b["node"], floor="0"))]),
+        dict(steps=[a, dict(b, node=a["node"])]),
+        dict(steps=[a, dict(b, zone=dict(b["zone"], box=[0.49, 0.48, 0.7, 0.52]))]),
+    ]:
+        approve(plan, manifest, dict(data, **change))
+        with pytest.raises(ValueError):
+            verified(plan, manifest, inbox)
+    plan.write_text(
+        json.dumps(dict(data, manifest_sha256=digest(manifest.read_bytes())))
+    )
+    with pytest.raises(ValueError, match="复核"):
+        verified(plan, manifest, inbox)
+
+
+def test_changed_during_inference(tmp_path, monkeypatch):
+    from gva import prediction_job
+
+    args = sequence(tmp_path)
+    original = prediction_job.fresh_output
+
+    def change(*a, **kw):
+        args[0].write_bytes(b"{}")
+        return original(*a, **kw)
+
+    monkeypatch.setattr(prediction_job, "fresh_output", change)
+    with pytest.raises(ValueError, match="审核输入变化"):
+        verified(*args)
+
+
+def test_missing_visual_evidence(tmp_path):
+    result = verified(*sequence(tmp_path, occluded=True))
+    assert result["confirmed"] == 1 and result["state"] == "incomplete"
+    assert [e["reason"] for e in result["events"][2:]] == ["lost", "lost"]
+
+
+@pytest.mark.parametrize("reviewer", ["fixture", " FIXTURE ", ""])
+def test_no_second_review(tmp_path, reviewer):
+    plan, manifest, inbox = sequence(tmp_path)
+    data = json.loads(manifest.read_bytes())
+    data["sources"][1]["route_review"]["reviewer"] = reviewer
+    manifest.write_text(json.dumps(data))
+    spec = json.loads(plan.read_bytes())
+    plan.write_text(
+        json.dumps(dict(spec, manifest_sha256=digest(manifest.read_bytes())))
+    )
+    with pytest.raises(ValueError, match="复核"):
+        verified(plan, manifest, inbox)

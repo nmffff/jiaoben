@@ -36,7 +36,7 @@ def main():
         type=Path,
         nargs=3,
         metavar=("PLAN", "MANIFEST", "INBOX"),
-        help="重新推理审核片段并核验单地标",
+        help="重新推理审核片段并按时间核验地标",
     )
     mode.add_argument("--itinerary", type=Path, help="仅模拟多楼层节点与传送反馈复核")
     mode.add_argument("--simulate", action="store_true")

@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .dataset import require, validate
-from .itinerary import Node, Session, visual_rows
+from .itinerary import Node, Session, label, visual_rows
 from .prediction_job import run_prediction
 from .scoring import _unique
 
@@ -14,6 +14,79 @@ from .scoring import _unique
 def read(path):
     require(path.stat().st_size <= 8 * 1024**2, "审核文件上限")
     return path.read_bytes()
+
+
+def reviewed_steps(spec: dict, source: dict) -> tuple[list, list, list]:
+    fields = {"interval", "node", "zone"}
+    multi = spec["schema"] == "verified-landmarks-v2"
+    if multi:
+        steps = spec["steps"]
+        require(isinstance(steps, list) and 2 <= len(steps) <= 256, "多地标数量")
+        review = source.get("route_review")
+        require(
+            isinstance(review, dict)
+            and review.get("approved") is True
+            and label(review.get("reviewer"))
+            and review["reviewer"].casefold() != source["reviewer"].strip().casefold()
+            and review.get("steps") == steps,
+            "缺少独立路线复核或计划冲突",
+        )
+    else:
+        steps = [{key: spec[key] for key in fields}]
+    nodes, zones, times = [], [], []
+    frames = {f["ms"]: f["position"] for f in source["frames"]}
+    seen = set()
+    for step in steps:
+        require(isinstance(step, dict) and set(step) == fields, "节点字段")
+        node = Node(**step["node"])
+        require(
+            node.kind == "landmark" and node.landmark not in seen, "节点重复或非地标"
+        )
+        seen.add(node.landmark)
+        require(
+            (source["map"], source["floor"]) == (node.area, node.floor), "审核楼层冲突"
+        )
+        interval = step["interval"]
+        require(
+            isinstance(interval, list)
+            and len(interval) == 2
+            and all(type(v) is int for v in interval)
+            and 0 <= interval[0] < interval[1] <= interval[0] + 1500
+            and (not times or times[-1] < interval[0]),
+            "确认时间段或顺序",
+        )
+        require(
+            sorted(t for t in frames if interval[0] <= t <= interval[1]) == interval,
+            "须精确覆盖两条审核时间",
+        )
+        zone = step["zone"]
+        require(
+            isinstance(zone, dict)
+            and set(zone) == {"map", "floor", "landmark", "box"}
+            and (zone["map"], zone["floor"], zone["landmark"])
+            == (node.area, node.floor, node.landmark),
+            "地标绑定",
+        )
+        if multi:
+            box = zone["box"]
+            require(
+                isinstance(box, list)
+                and len(box) == 4
+                and all(type(v) in (int, float) and 0 <= v <= 1 for v in box),
+                "地标区域",
+            )
+            x, y, r, b = box
+            require(
+                all(x <= frames[t][0] < r and y <= frames[t][1] < b for t in interval),
+                "地标与审核位置不符",
+            )
+            for other in zones:
+                l0, t0, r0, b0 = other["box"]
+                require(r <= l0 or r0 <= x or b <= t0 or b0 <= y, "地标区域重叠")
+        nodes.append(node)
+        zones.append(zone)
+        times.extend(interval)
+    return nodes, zones, times
 
 
 def verified(
@@ -27,19 +100,19 @@ def verified(
 ):
     original = read(plan)
     spec = json.loads(original, object_pairs_hook=_unique)
+    base = {"schema", "source_id", "media_sha256", "manifest_sha256", "assets_sha256"}
     require(
-        set(spec)
-        == {
-            "schema",
-            "source_id",
-            "media_sha256",
-            "manifest_sha256",
-            "assets_sha256",
-            "interval",
-            "node",
-            "zone",
-        }
-        and spec["schema"] == "verified-landmark-v1",
+        isinstance(spec, dict)
+        and (
+            (
+                spec.get("schema") == "verified-landmark-v1"
+                and set(spec) == base | {"interval", "node", "zone"}
+            )
+            or (
+                spec.get("schema") == "verified-landmarks-v2"
+                and set(spec) == base | {"steps"}
+            )
+        ),
         "核验计划",
     )
     raw = read(manifest)
@@ -54,21 +127,8 @@ def verified(
         "留出来源",
     )
     source = sources[0]
-    node = Node(**spec["node"])
-    session = Session([node])
-    require((source["map"], source["floor"]) == (node.area, node.floor), "审核楼层冲突")
-    interval = spec["interval"]
-    require(
-        isinstance(interval, list)
-        and len(interval) == 2
-        and all(type(v) is int for v in interval)
-        and 0 <= interval[0] < interval[1] <= interval[0] + 1500,
-        "确认时间段",
-    )
-    times = sorted(
-        f["ms"] for f in source["frames"] if interval[0] <= f["ms"] <= interval[1]
-    )
-    require(times == interval, "须精确覆盖两条审核时间")
+    nodes, zones, times = reviewed_steps(spec, source)
+    session = Session(nodes)
     tasks = [
         dict(source_id=source["source_id"], media_sha256=source["media_sha256"], ms=ms)
         for ms in times
@@ -89,7 +149,7 @@ def verified(
     require(
         trace["assets_sha256"] == spec["assets_sha256"]
         and trace["tasks_sha256"] == hashlib.sha256(index).hexdigest()
-        and len(rows) == len(trace["frames"]) == 2,
+        and len(rows) == len(trace["frames"]) == len(tasks),
         "预测凭据",
     )
     events = []
@@ -100,13 +160,22 @@ def verified(
         schema="visual-itinerary-v1",
         source_id=source["source_id"],
         media_sha256=source["media_sha256"],
-        nodes=[spec["node"]],
-        zones=[spec["zone"]],
+        nodes=[step["node"] for step in spec["steps"]]
+        if "steps" in spec
+        else [spec["node"]],
+        zones=zones,
         observations=events,
     )
-    for row in list(visual_rows(visual)):
-        if session.state == "running":
-            session.observe(**row)
+    for i, row in enumerate(visual_rows(visual)):
+        if session.state != "running" or session.index != i // 2:
+            break
+        session.observe(**row)
+    if "steps" in spec:
+        with (inbox / (source["media_sha256"] + ".video")).open("rb") as fp:
+            require(
+                hashlib.file_digest(fp, "sha256").hexdigest() == source["media_sha256"],
+                "预测媒体变化",
+            )
     require(
         read(plan) == original
         and read(manifest) == raw
