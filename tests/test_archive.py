@@ -48,7 +48,15 @@ def test_restart_revocation_and_changes(tmp_path, monkeypatch):
     assert second.screen.original
     second.start()
     assert second.timer.isActive()
-    second.stop()
+    second.pause()
+    second.resume()
+    assert second.timer.isActive()
+    second.pause()
+    old = source.read_bytes()
+    source.write_bytes(old + b"changed")
+    second.resume()
+    assert second.agent.state == "review_invalid" and not second.timer.isActive()
+    source.write_bytes(old)
     meta = json.loads(file.read_bytes())
     for path in (
         file,

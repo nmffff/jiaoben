@@ -366,42 +366,44 @@ class Window(QWidget):
         except Exception as e:
             self.log.appendPlainText(str(e))
 
+    def validated_route(self, path: Path) -> tuple[dict, bytes]:
+        from .archive import reopen
+
+        if not self.review_file or path != self.review_file.with_name("route.json"):
+            raise ValueError("请通过设置与记录重开复核")
+        snapshot = None
+        if self.source.text().strip().startswith("https://"):
+            if (
+                not self.worker
+                or self.worker.src != self.source.text().strip()
+                or self.worker.folder != self.review_file.parents[2]
+            ):
+                raise ValueError("跨会话需重新选择与原摘要相同的本地素材")
+            snapshot = self.worker.evidence["media"]
+            self.log.appendPlainText("仅复用本次已核验的下载快照，未重新访问链接")
+        record, _, raw = reopen(
+            self.review_file,
+            Path(self.source.text().strip()),
+            self.settings,
+            hash_media=self.media_digest,
+            link_snapshot=snapshot,
+        )
+        if not raw:
+            raise ValueError("无路线许可")
+        return record, raw
+
     def start(self):
         if self.agent and self.agent.state == "running":
             return
         try:
+            self.active_review = None
             path = Path(self.route.text())
             if self.settings is not None and (
                 path.parent.name == "approved"
                 or (self.review_file and path.parent == self.review_file.parent)
             ):
-                from .archive import reopen
-
-                if not self.review_file or path != self.review_file.with_name(
-                    "route.json"
-                ):
-                    raise ValueError("请通过设置与记录重开复核")
-                snapshot = None
-                if self.source.text().strip().startswith("https://"):
-                    if (
-                        not self.worker
-                        or self.worker.src != self.source.text().strip()
-                        or self.worker.folder != self.review_file.parents[2]
-                    ):
-                        raise ValueError("跨会话需重新选择与原摘要相同的本地素材")
-                    snapshot = self.worker.evidence["media"]
-                    self.log.appendPlainText(
-                        "仅复用本次已核验的下载快照，未重新访问链接"
-                    )
-                _, _, raw = reopen(
-                    self.review_file,
-                    Path(self.source.text().strip()),
-                    self.settings,
-                    hash_media=self.media_digest,
-                    link_snapshot=snapshot,
-                )
-                if not raw:
-                    raise ValueError("无路线许可")
+                record, raw = self.validated_route(path)
+                self.active_review = (path, record)
                 with TemporaryDirectory() as temp:
                     verified = Path(temp) / "grid.json"
                     verified.write_bytes(raw)
@@ -412,7 +414,7 @@ class Window(QWidget):
             journal = attach(self.agent, self.folder)
             self.log.appendPlainText(f"恢复日志 {journal}")
             self.progress.setRange(0, len(self.agent.route.targets))
-            self.resume()
+            self.start_timer()
         except Exception as e:
             if self.agent and self.agent.state == "running":
                 self.agent.stop("startup_failed")
@@ -424,6 +426,24 @@ class Window(QWidget):
             self.status.setText("已暂停")
 
     def resume(self):
+        if not self.agent or self.agent.state != "running" or self.timer.isActive():
+            return
+        if self.active_review:
+            try:
+                path, record = self.active_review
+                if (
+                    Path(self.route.text()) != path
+                    or self.validated_route(path)[0] != record
+                ):
+                    raise ValueError("复核记录变化")
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                self.agent.stop("review_invalid")
+                self.finish()
+                self.log.appendPlainText(f"许可复核失败，停止模拟 · {exc}")
+                return
+        self.start_timer()
+
+    def start_timer(self):
         if self.agent and self.agent.state == "running":
             self.speed.setEnabled(False)
             self.agent.config["interval_ms"] = self.speed.value()
