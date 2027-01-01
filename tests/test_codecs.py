@@ -30,8 +30,10 @@ def test_distinct_builds(tmp_path):
 
 
 def test_opencv_evidence(monkeypatch, tmp_path):
-    import cv2
     import hashlib
+
+    import cv2
+
     from gva.codec_runtime import opencv_info
     from scripts import windows_candidate as candidate
 

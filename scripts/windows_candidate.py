@@ -141,10 +141,35 @@ def opencv_files(folder: Path, entries: list[dict]) -> list[dict]:
     return files
 
 
+def default_evidence(folder: Path) -> None:
+    notices = folder / "notices"
+    probe = json.loads((notices / "relocation.json").read_text(encoding="utf8"))
+    audit = json.loads((notices / "binary-audit.json").read_text(encoding="utf8"))
+    evidence = dict(
+        **probe["opencv"],
+        binaries=opencv_files(folder, audit["binaries"]),
+        release_approved=False,
+    )
+    print("Default OpenCV", json.dumps(evidence))
+    if evidence["ffmpeg_available"] and not evidence["runtime_backend_verified"]:
+        raise ValueError("默认 FFmpeg 可用但实载证据不足")
+    (notices / "opencv.json").write_text(
+        json.dumps(evidence, indent=2), encoding="utf8"
+    )
+
+
 def verify() -> None:
     from scripts.notices import collect
 
     folder = ROOT / "candidate" / "GameVisionAgent"
+    removed = {}
+    for dll in folder.rglob("opencv_videoio_ffmpeg*.dll"):
+        with dll.open("rb") as fp:
+            removed[dll.relative_to(folder).as_posix()] = hashlib.file_digest(
+                fp, "sha256"
+            ).hexdigest()
+        (ROOT / "excluded").mkdir(exist_ok=True)
+        dll.rename(ROOT / "excluded" / dll.name)
     collect(folder)
     manifest = folder / "notices" / "binary-audit.json"
     shutil.copy(manifest, REPORT)
@@ -175,6 +200,9 @@ def verify() -> None:
         binaries=opencv_files(folder, audit["binaries"]),
         scope="Build flags and PE imports only. Static codecs and dynamic plugins remain unaudited.",
     )
+    opencv["excluded_plugins"] = removed
+    if opencv["ffmpeg_available"] or opencv["sample_decoded"] or len(loaded) != 7:
+        raise ValueError("候选未隔离 OpenCV FFmpeg 或七库不完整")
     print("OpenCV evidence", json.dumps(opencv))
     smoke([str(exe)], REPORT / "score.json")
     (REPORT / "verified.json").write_text(
@@ -193,6 +221,9 @@ def verify() -> None:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and sys.argv[1] == "default":
+        default_evidence(Path(sys.argv[2]))
+        sys.exit(0)
     if sys.platform != "win32" or sys.prefix == sys.base_prefix:
         raise RuntimeError("仅用于 Windows 独立虚拟环境")
     {"build": build, "verify": verify}[sys.argv[1]]()

@@ -88,8 +88,8 @@ def main():
         from gva.video import sample
 
         args.out.mkdir(parents=True, exist_ok=True)
-        sample(args.out / "sample")
-        result = verify(Path(sys.executable).parent)
+        clip = sample(args.out / "sample")
+        result = verify(Path(sys.executable).parent, clip)
         (args.out / "codec.json").write_text(
             json.dumps(result, indent=2), encoding="utf8"
         )
