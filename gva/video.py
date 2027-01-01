@@ -1,6 +1,7 @@
 import json
 import shutil
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -8,8 +9,9 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 import av
 import cv2
+import numpy as np
 
-from .core import Route, observe
+from .core import MARK, Route, observe
 from .decoder import Diagnostics, check, replay
 from .motion import extract, register
 
@@ -88,6 +90,43 @@ MAX_IMAGES = 256 * 1024**2
 MAX_RECORDS = 100_000
 
 
+@lru_cache(maxsize=16)
+def _axis(length: int, cells: int):
+    # 只取与 INTER_AREA 角色采样点相交的源像素，保留边缘面积权重。
+    scale = length / (40 * cells)
+    start = (np.arange(cells) * 40 + 8) * scale
+    index = start.astype(int)[:, None] + np.arange(int(np.ceil(scale)) + 1)
+    weight = (
+        np.maximum(
+            0,
+            np.minimum(start[:, None] + scale, index + 1)
+            - np.maximum(start[:, None], index),
+        )
+        / scale
+    )
+    return index.clip(0, length - 1), weight
+
+
+def _plausible_grid(image: np.ndarray, size: tuple[int, int]) -> bool:
+    h, w = image.shape[:2]
+    cols, rows = size
+    if (
+        image.dtype != np.uint8
+        or image.ndim != 3
+        or image.shape[2] != 3
+        or w < cols * 80
+        or h < rows * 80
+        or w * h < 1000000
+    ):
+        return True
+    x, wx = _axis(w, cols)
+    y, wy = _axis(h, rows)
+    colors = image[y[:, None, :, None], x[None, :, None, :]]
+    avg = np.einsum("ijabc,ia,jb->ijc", colors, wy, wx)
+    # 原观察器半径 60，额外保留 5 级舍入余量。所有可能命中仍走完整观察器。
+    return bool(np.any(np.sum((avg - MARK) ** 2, axis=2) <= 65**2))
+
+
 def _analyze(path, folder, size, cancel):
     stats = Diagnostics()
     stored = 0
@@ -113,7 +152,7 @@ def _analyze(path, folder, size, cancel):
 
         cut = prev is not None and change(prev) > 45
         segment += int(cut)
-        view = observe(img, size)
+        view = observe(img, size) if _plausible_grid(img, size) else None
         # 目标交互可能只改变少数像素，保留网格反馈帧供复核。
         feedback = bool(view is not None and initial is not None and view.opened - seen)
         if key is None or cut or feedback or change(key) > 2:
