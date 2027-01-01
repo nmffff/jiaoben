@@ -148,3 +148,25 @@ for path,mode in [(root/'index','rb'),(root/'inbox/forbidden','xb')]:
         assert probe.returncode == 0
         run_prediction(inbox, None, out, 60, None, restricted=True)
         assert len(json.loads((out / "predictions.json").read_bytes())) == 9
+
+
+def test_stream_bounded_at_task_limit(tmp_path, monkeypatch):
+    import tracemalloc
+
+    from gva import prediction_job
+
+    def fixture(*_, emit):
+        for index in range(4096):
+            emit({"ms": index}, {"ms": index, "field": str(index) + "x" * 4096})
+        return [], dict(frames=[], tasks_sha256="fixture")
+
+    monkeypatch.setattr(prediction_job, "predict", fixture)
+    tracemalloc.start()
+    try:
+        prediction_job._worker(tmp_path, None, tmp_path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert not (tmp_path / "error").exists()
+    assert (tmp_path / "trace").stat().st_size > 16 * 1024**2
+    assert peak < 4 * 1024**2

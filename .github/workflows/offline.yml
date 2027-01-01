@@ -29,6 +29,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - run: python -m pytest -q --junitxml=runs/junit.xml
+      - name: Report Landlock probe (0 enforced, 77 unavailable)
+        if: runner.os == 'Linux'
+        run: grep -o 'name="landlock_probe" value="[0-9]*"' runs/junit.xml
       - run: python main.py --simulate --out runs/demo
       - run: python main.py --gui-smoke --out runs/gui
       - if: always()
