@@ -1,0 +1,113 @@
+{
+  "schema": "synthetic-itinerary-v1",
+  "nodes": [
+    {
+      "kind": "landmark",
+      "area": "demo",
+      "floor": "1",
+      "landmark": "arch"
+    },
+    {
+      "kind": "teleport",
+      "area": "demo",
+      "floor": "2",
+      "landmark": "lift"
+    },
+    {
+      "kind": "chest",
+      "area": "demo",
+      "floor": "2",
+      "landmark": "lift",
+      "target": "A"
+    },
+    {
+      "kind": "chest",
+      "area": "demo",
+      "floor": "2",
+      "landmark": "bench",
+      "target": "B"
+    }
+  ],
+  "observations": [
+    {
+      "ms": 0,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "1",
+      "landmark": "arch"
+    },
+    {
+      "ms": 100,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "1",
+      "landmark": "arch"
+    },
+    {
+      "ms": 200,
+      "state": "loading"
+    },
+    {
+      "ms": 300,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "2",
+      "landmark": "lift"
+    },
+    {
+      "ms": 400,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "2",
+      "landmark": "lift"
+    },
+    {
+      "ms": 500,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "2",
+      "landmark": "lift",
+      "target": "A",
+      "outcome": "already_open"
+    },
+    {
+      "ms": 600,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "2",
+      "landmark": "lift",
+      "target": "A",
+      "outcome": "already_open"
+    },
+    {
+      "ms": 700,
+      "state": "lost"
+    },
+    {
+      "ms": 800,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "2",
+      "landmark": "bench",
+      "target": "B",
+      "outcome": "collected"
+    },
+    {
+      "ms": 900,
+      "state": "active",
+      "score": 0.96,
+      "area": "demo",
+      "floor": "2",
+      "landmark": "bench",
+      "target": "B",
+      "outcome": "collected"
+    }
+  ]
+}

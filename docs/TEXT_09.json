@@ -1,0 +1,84 @@
+{
+  "mode": "external_predictions",
+  "radius": 0.02,
+  "manifest_sha256": "128d8b1d8b601544414086826a18c0915d45f9ad6016d1002e09e78d22fdc0fb",
+  "predictions_sha256": "303af50aff3e4971ee49a65450ba7918fd1bffb25585f602167c3117579ed02f",
+  "total": {
+    "frames": 21,
+    "located": 14,
+    "rejected": 7,
+    "wrong_area": 0,
+    "wrong_position": 0,
+    "tp": 9,
+    "fp": 0,
+    "fn": 6
+  },
+  "sources": {
+    "s1": {
+      "frames": 7,
+      "located": 7,
+      "rejected": 0,
+      "wrong_area": 0,
+      "wrong_position": 0,
+      "tp": 3,
+      "fp": 0,
+      "fn": 2
+    },
+    "s2": {
+      "frames": 7,
+      "located": 7,
+      "rejected": 0,
+      "wrong_area": 0,
+      "wrong_position": 0,
+      "tp": 3,
+      "fp": 0,
+      "fn": 2
+    },
+    "s3": {
+      "frames": 7,
+      "located": 0,
+      "rejected": 7,
+      "wrong_area": 0,
+      "wrong_position": 0,
+      "tp": 3,
+      "fp": 0,
+      "fn": 2
+    }
+  },
+  "metrics": {
+    "total": {
+      "coverage": 0.6666666666666666,
+      "false_accept_rate": 0.0,
+      "error_among_accepted": 0.0,
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75
+    },
+    "sources": {
+      "s1": {
+        "coverage": 1.0,
+        "false_accept_rate": 0.0,
+        "error_among_accepted": 0.0,
+        "precision": 1.0,
+        "recall": 0.6,
+        "f1": 0.75
+      },
+      "s2": {
+        "coverage": 1.0,
+        "false_accept_rate": 0.0,
+        "error_among_accepted": 0.0,
+        "precision": 1.0,
+        "recall": 0.6,
+        "f1": 0.75
+      },
+      "s3": {
+        "coverage": 0.0,
+        "false_accept_rate": 0.0,
+        "error_among_accepted": null,
+        "precision": 1.0,
+        "recall": 0.6,
+        "f1": 0.75
+      }
+    }
+  }
+}

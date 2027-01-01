@@ -1,0 +1,45 @@
+{
+  "seed": 960013,
+  "per_group": 24,
+  "cases": {
+    "covered": {
+      "tp": 23,
+      "fp": 0,
+      "fn": 1
+    },
+    "small": {
+      "tp": 24,
+      "fp": 0,
+      "fn": 0
+    },
+    "angle": {
+      "tp": 24,
+      "fp": 0,
+      "fn": 0
+    },
+    "near": {
+      "tp": 48,
+      "fp": 0,
+      "fn": 0
+    },
+    "overlap": {
+      "tp": 47,
+      "fp": 0,
+      "fn": 1
+    },
+    "negative": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0
+    }
+  },
+  "confusion": {
+    "box->box": 83,
+    "gem->gem": 83,
+    "gem->miss": 1,
+    "box->miss": 1
+  },
+  "median_ms": 444.50240150035825,
+  "p95_ms": 1275.5501383504452,
+  "center_p95": 1.0
+}

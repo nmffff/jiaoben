@@ -1,0 +1,26 @@
+{
+    "seconds": 323.0014297489979,
+    "generation": 203.01533959100198,
+    "sha256": "8bb315f935382a8959b4cc74a085e36408786d2aad1429c19554f8f5f1b734f6",
+    "bytes": 900076373,
+    "peak_kib": 224060,
+    "keys": 1066,
+    "frames": 7200,
+    "diagnostics": {
+        "decoded": 7200,
+        "missing": 0,
+        "repeated": 0,
+        "backward": 0,
+        "indexed": 0,
+        "fallback": 0,
+        "expected": 7200,
+        "integrity": "consistent",
+        "scanned_packets": 0,
+        "duration_warning": false,
+        "declared_seconds": 300.0,
+        "observed_seconds": 300.0
+    },
+    "skipped_images": 593,
+    "image_bytes": 267917507,
+    "exported": false
+}
