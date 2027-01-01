@@ -277,7 +277,7 @@ def test_bad_subprocess(tmp_path):
     "shape", [(1920, 1080), (2560, 1600), (3840, 2160), (2001, 1241)]
 )
 def test_sparse_grid_prefilter(shape):
-    from gva.core import MARK, create, observe
+    from gva.core import COLORS, MARK, create, observe
     from gva.video import _plausible_grid
 
     agent = create()
@@ -287,13 +287,13 @@ def test_sparse_grid_prefilter(shape):
     assert _plausible_grid(frame, agent.route.size)
     assert not _plausible_grid(np.zeros_like(frame), agent.route.size)
     rng = np.random.default_rng(114)
-    for delta in (0, 56, 60, 62, 72):
-        frame[:] = 0
+    for delta in (0, 54, 56, 60, 62, 72):
+        frame[:] = COLORS[0]
         col, row = rng.integers(0, 10), rng.integers(0, 6)
         x, y = (
             int((40 * col + 8) * shape[0] / 400),
             int((40 * row + 8) * shape[1] / 240),
         )
         frame[y : y + 14, x : x + 14] = [MARK[0] - delta, MARK[1], MARK[2]]
-        if observe(frame, (10, 6)):
-            assert _plausible_grid(frame, (10, 6))
+        assert bool(observe(frame, (10, 6))) == (delta <= 55)
+        assert _plausible_grid(frame, (10, 6)) == (delta <= 65)
