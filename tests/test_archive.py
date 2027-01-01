@@ -1,0 +1,75 @@
+import json
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import pytest
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+from gva.archive import reopen
+from gva.core import ROOT
+from gva.gui import Window
+from gva.jobs import digest
+from gva.video import analyze, sample
+from gva.workbench import Workbench
+
+
+def test_restart_revocation_and_changes(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+
+    def window():
+        settings = QSettings(str(tmp_path / "data.ini"), QSettings.IniFormat)
+        return Window(
+            ROOT / "routes/demo.json",
+            ROOT / "config/default.json",
+            lambda: tmp_path / "results",
+            settings,
+        )
+
+    source = sample(tmp_path / "media")
+    out = tmp_path / "analysis"
+    report = analyze(source, out)
+    evidence = {p.name: digest(p) for p in out.iterdir()}
+    evidence["media"] = digest(source)
+    first = window()
+    panel = Workbench(out, evidence, first)
+    panel.approve.setChecked(True)
+    panel.submit(True)
+    file = panel.result_path.with_name("review.json")
+    first.close()
+    second = window()
+    second.source.setText(str(source))
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(file), ""))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    second.open_review()
+    assert second.route.text() == str(panel.result_path)
+    assert second.screen.original
+    second.start()
+    assert second.timer.isActive()
+    second.stop()
+    meta = json.loads(file.read_bytes())
+    for path in (
+        file,
+        source,
+        out / "analysis.json",
+        out / report["keyframes"][0]["file"],
+        file.parent / "reference.jpg",
+        file.parent / (meta["reference_png_sha256"] + ".png"),
+        file.parent / "route.json",
+        out / "route.json",
+    ):
+        before = path.read_bytes()
+        path.write_bytes(before + b"x")
+        with pytest.raises(ValueError):
+            reopen(file, source, second.settings)
+        second.start()
+        assert not second.timer.isActive()
+        path.write_bytes(before)
+    second.open_review(True)
+    second.start()
+    assert not second.timer.isActive()
+    with pytest.raises(ValueError, match="撤销"):
+        reopen(file, source, second.settings)
+    assert str(source) not in (tmp_path / "data.ini").read_text()
+    second.close()
+    app.processEvents()

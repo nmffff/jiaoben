@@ -17,25 +17,17 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .archive import checked, pin, stamp
 from .core import Route
 from .display import Preview
 
 
-def checked(folder: Path, name: str, expected: str) -> bytes:
-    path = folder / name
-    if path.is_symlink() or path.stat().st_size > 32 * 1024**2:
-        raise ValueError("文件无效或超限")
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise ValueError("文件在分析后发生变化")
-    return data
-
-
 class Workbench(QDialog):
-    def __init__(self, folder: Path, evidence: dict, parent=None):
+    def __init__(self, folder: Path, evidence: dict, parent=None, *, kind="local"):
         super().__init__(parent)
         self.setWindowTitle("离线复核 · 仅限已授权素材")
         self.folder, self.evidence = folder, evidence
+        self.kind = kind
         self.result_path = None
         report = json.loads(checked(folder, "analysis.json", evidence["analysis.json"]))
         d = report["diagnostics"]
@@ -160,11 +152,11 @@ class Workbench(QDialog):
                     map_calibrated=False,
                     route_sha256=self.evidence["route.json"] if route else None,
                 )
-                (stage / "review.json").write_text(
-                    json.dumps(record, indent=2), encoding="utf8"
-                )
+                receipt = stamp(record, self.kind)
+                (stage / "review.json").write_bytes(receipt)
                 dest = Path(mkdtemp(prefix="review-", dir=self.folder)) / "approved"
                 stage.rename(dest)
+                pin(getattr(self.parent(), "settings", None), receipt)
             self.status.setText(f"已保存至 {dest.parent.name}/approved")
             if route:
                 self.result_path = dest / "route.json"

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -64,6 +65,7 @@ class Window(QWidget):
         super().__init__()
         self.config, self.output = config, output
         self.settings = settings
+        self.review_file = None
         self.agent = self.worker = None
         self.example_path = None
         self.setWindowTitle("GameVisionAgent · 离线实验室")
@@ -130,7 +132,12 @@ class Window(QWidget):
         self.use_result.setEnabled(False)
         self.source.textChanged.connect(lambda: self.use_result.setEnabled(False))
         button("只读测试窗口", self.preview, 7, 2)
-        button("保存步长设置", self.save_settings, 7, 3)
+        options = button("设置与记录", lambda: None, 7, 3)
+        menu = QMenu(options)
+        menu.addAction("保存步长设置", self.save_settings)
+        menu.addAction("重开本机复核", self.open_review)
+        menu.addAction("撤销复核许可", lambda: self.open_review(True))
+        options.setMenu(menu)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.step)
         self.shortcut = QShortcut("Esc", self)
@@ -147,13 +154,69 @@ class Window(QWidget):
             dialog.shutdown()
             dialog.deleteLater()
 
+    def open_review(self, remove=False):
+        from .archive import reopen, revoke
+
+        chosen, _ = QFileDialog.getOpenFileName(
+            self, "选择本机复核记录", "", "复核记录 (review.json)"
+        )
+        if not chosen:
+            return
+        file = Path(chosen)
+        try:
+            if remove:
+                if (
+                    QMessageBox.question(
+                        self,
+                        "撤销",
+                        "撤销该记录的离线复用许可？",
+                        QMessageBox.Yes | QMessageBox.No,
+                        QMessageBox.No,
+                    )
+                    == QMessageBox.Yes
+                ):
+                    revoke(file, self.settings)
+                    self.stop()
+                    self.screen.clear()
+                    self.log.appendPlainText("已撤销本机复核许可")
+                return
+            media = Path(self.source.text().strip())
+            if not media.is_file():
+                raise ValueError("请先导入对应的已授权本地视频")
+            if (
+                QMessageBox.question(
+                    self,
+                    "重开复核",
+                    "确认仍有权读取所选视频并复用该记录？",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
+            record, image, route = reopen(file, media, self.settings)
+            pix = QPixmap()
+            if not pix.loadFromData(image, "PNG"):
+                raise ValueError("参考图不可读")
+            self.stop()
+            self.screen.setPixmap(pix)
+            self.review_file = file
+            self.route.setText(str(file.parent / "route.json") if route else "")
+            self.log.appendPlainText(
+                f"已核对来源与参考图 · {record['seconds']:.3f} 秒 · "
+                + ("仅网格模拟" if route else "仅参考图，无路线许可")
+            )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self.screen.clear()
+            self.log.appendPlainText(f"复核失败 · {exc}")
+
     def save_settings(self):
         if self.settings is None:
             return
         self.settings.setValue("interval", self.speed.value())
         self.settings.sync()
         self.log.appendPlainText(
-            "已保存模拟步长，不保存授权或媒体路径"
+            "已保存模拟步长，不保存媒体路径"
             if not self.settings.status().value
             else "无法保存设置"
         )
@@ -183,7 +246,7 @@ class Window(QWidget):
             return
         if self.direct:
             try:
-                from .workbench import checked
+                from .archive import checked
 
                 checked(
                     self.worker.folder, "route.json", self.worker.evidence["route.json"]
@@ -195,7 +258,12 @@ class Window(QWidget):
             from .workbench import Workbench
 
             try:
-                dialog = Workbench(self.worker.folder, self.worker.evidence, self)
+                dialog = Workbench(
+                    self.worker.folder,
+                    self.worker.evidence,
+                    self,
+                    kind="authorized_link" if "://" in self.worker.src else "local",
+                )
                 self.pause()
                 accepted = dialog.exec()
                 dialog.deleteLater()
@@ -205,6 +273,9 @@ class Window(QWidget):
             except (OSError, ValueError, KeyError) as exc:
                 self.log.appendPlainText(f"复核失败 · {exc}")
                 return
+        self.review_file = (
+            None if self.direct else Path(self.result_path).with_name("review.json")
+        )
         self.route.setText(self.result_path)
         self.log.appendPlainText("已载入分析路线，下次开始任务生效。")
 
@@ -244,7 +315,7 @@ class Window(QWidget):
             ) and QMessageBox.question(
                 self,
                 "素材许可",
-                "确认有权读取、分析并保存本次素材的关键帧和候选路线？",
+                "确认有权读取和分析素材？保存参考图或路线会同时登记本机离线复核摘要，可在设置与记录中撤销。",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             ) != QMessageBox.Yes:
@@ -263,7 +334,28 @@ class Window(QWidget):
         if self.agent and self.agent.state == "running":
             return
         try:
-            self.agent = create(Path(self.route.text()), self.config)
+            path = Path(self.route.text())
+            if self.settings is not None and (
+                path.parent.name == "approved"
+                or (self.review_file and path.parent == self.review_file.parent)
+            ):
+                from .archive import reopen
+
+                if not self.review_file or path != self.review_file.with_name(
+                    "route.json"
+                ):
+                    raise ValueError("请通过设置与记录重开复核")
+                _, _, raw = reopen(
+                    self.review_file, Path(self.source.text().strip()), self.settings
+                )
+                if not raw:
+                    raise ValueError("无路线许可")
+                with TemporaryDirectory() as temp:
+                    verified = Path(temp) / "grid.json"
+                    verified.write_bytes(raw)
+                    self.agent = create(verified, self.config)
+            else:
+                self.agent = create(path, self.config)
             self.folder = self.output()
             journal = attach(self.agent, self.folder)
             self.log.appendPlainText(f"恢复日志 {journal}")
