@@ -52,3 +52,9 @@ CI 的 minimal-codecs 作业扩展同一锁定的 FFmpeg 8.0.1 配置，额外�
 默认包 notices/opencv.json 记录冻结程序的 cv2.getBuildInformation 视频段与完整字符串摘要、强制 CAP_FFMPEG 解码原创 AVI 的结果、实载路径和摘要、相关 PE 普通及延迟导入。PE 解析由构建端 PyInstaller 依赖 pefile 执行。Windows 默认包保留 opencv-python-headless 4.12.0.88 的预编译插件。构建源码参考 https://github.com/opencv/opencv-python 和 https://github.com/opencv/opencv/tree/4.12.0 ，尚未逐文件核验对应源码。
 
 独立目录包构建后移出 opencv_videoio_ffmpeg*.dll 并记录摘要，重新生成清单。verified.json 须单独核实 PyAV 七个 DLL 摘要与 OpenCV FFmpeg 不可用，合成回放和预测走 PyAV。构建字符串仍可显示 YES。候选证据归档轮子 LICENSE、LICENSE-3RD-PARTY 与版本表。默认包和候选均不据此推断静态编码器、DirectShow、Media Foundation、系统 DLL 或所有动态加载路径已审清。尚需审查运行库分发权和从对应源码重链接替换的能力。
+
+## 0.10 依赖图与重链接核对
+
+- 运行 .github/workflows/offline.yml。默认包读取 notices/pe-graph.json，候选证据读取 pe-graph.json。每个包内 PE 节点含相对路径、SHA-256、普通与延迟导入和所有同名候选。external_or_unresolved 需核对系统组件或缺件，ambiguous 不推断加载顺序。distribution_matches 只记录与指定安装分发包二进制逐字节一致的项目，空列表须人工核查。
+- scripts/windows_minimal.sh 固定 FFmpeg n8.0.1 源码摘要与配置，编译动态库和 SDK。scripts/windows_candidate.py 从 SDK 的七个 .def 生成 MSVC .lib，以验证过的 PyAV 16.1.0 源码编译新扩展和轮子。link-inputs.json 记录源码地址、摘要、导出定义、导入库和轮子摘要。用 verified.json 的 pyav_direct_imports 与实载七库交叉核验，重建时需保持 ABI、重新跑回放、GUI 与评分测试。
+- 这些报告未覆盖动态字符串加载、所有静态嵌入组件、系统运行时版本或每项对应源码。尚未交付允许第三方自行重链接的完整材料。默认轮子与候选目录的义务独立评估。

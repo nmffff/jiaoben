@@ -1,4 +1,4 @@
-# 0.9.1 验收矩阵
+# 0.10 验收矩阵
 
 表格按 PRD 分组。所有授权录屏和许可实机栏均无通过结论。内部测试包限离线验证。
 
@@ -9,8 +9,19 @@
 |P0 视频完整性与资源|decoder、video、prediction_job|test_integrity、test_job、bench_stream|两小时低帧率稀疏任务（含 4K）|未测|常规帧率多小时 4K、异常关机清理待测|
 |P1 授权与评估|dataset、review、scoring、predict|test_dataset、test_predict、test_view|独立地图、错楼层和目标检测|无合格样本|需独立标注、来源留出、标定与 OCR 验收|
 |P1 路线和恢复|motion、core、recovery|test_motion、test_core|网格闭环、碰撞、反馈计数、恢复日志|未测|真实传送、参照物、解谜、死亡、体力与异常识别未实现完整闭环|
-|P1 交互和回放|gui、player、main|test_gui、test_video|本地生成、回放、分析、路线复用|授权直链未测|跨屏可读性、真实游戏选择与设置持久化待验|
+|P1 交互和回放|gui、player、main|test_gui、test_video|本地生成、回放、分析、路线复用|授权直链未测|跨屏可读性、真实游戏选择待验，已保存模拟步长|
 |P2 性能与扩展|CPU 模板与特征定位|docs/TEST_REPORT.md|合成误差与延迟|未测|真实设备性能、可选 GPU、跨版本漂移待测|
+
+## 0.10 细项
+
+|功能|实现和离线检查|模拟证据|授权实录|许可实机|下一项与依赖|
+|---|---|---|---|---|---|
+|只读 GUI|preview.py、test_preview，独立进程和单帧通道|自制控件、失焦清屏、遮挡矩形、超时|无|无|托管会话不能代替物理跨屏，需双屏|
+|设置|QSettings、test_settings|重开后恢复步长，路径不落盘|无|无|扩展非敏感设置可在云端做|
+|参考图与复核|workbench.py、test_workbench|本地视频、反馈帧、摘要校验、3 目标回放、未知禁用|无|无|可继续实现记录重开，实际语义需授权标注|
+|文件限制|winlimit.py、restrict.py、test_job|临时副本，拒读外部、拒写输入，正常预测|无|无|读写线程以外边界需扩展，云端可做|
+|依赖图|pe_graph.py、test_codecs|静态链、重名、延迟导入、篡改拒绝|无|无|可继续核实动态载入，正式许可另审|
+|全帧资源|scripts/bench_motion.py|原创 24 fps 动态纹理，逐帧、关键帧和未知路线拒绝|无|无|多小时常规帧率测试尚未完成|
 
 ## 最小外部输入
 
