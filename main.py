@@ -59,6 +59,9 @@ def main():
         help="独立评估本地留出预测",
     )
     mode.add_argument("--blind-tasks", type=Path, help="导出不含真值的留出任务索引")
+    mode.add_argument(
+        "--recover-prediction", type=Path, help="仅回收指定的本机中断预测暂存目录"
+    )
     mode.add_argument("--predict", type=Path, help="从独立目录生成离线预测")
     mode.add_argument("--review", type=Path, help="只读复核本地授权清单与视频")
     mode.add_argument(
@@ -88,6 +91,15 @@ def main():
         p.error("Windows 整进程文件限制不可用，预测未启动")
     if args.windows_thread_limits and (sys.platform != "win32" or not args.predict):
         p.error("--windows-thread-limits 仅限 Windows --predict")
+    if args.recover_prediction:
+        from gva.staging import recover
+
+        try:
+            recover(args.recover_prediction)
+            return 0
+        except (OSError, ValueError):
+            print("回收拒绝或未完成，请检查任务锁和所有权凭据", file=sys.stderr)
+            return 2
     if args.check_playback:
         from gva.player import check_playback
 

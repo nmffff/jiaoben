@@ -214,3 +214,8 @@ Linux 离屏执行 python -m pytest -q tests/test_{preview,itinerary,bench_motio
 
 ### 0.11.1 单地标来源核验
 Linux 离屏运行 python -m pytest -q tests/test_{verified_route,job,preview}.py，17 通过、Windows Job Object 专项 1 跳过。原创纹理种子 947221、947222，MJPG 384×288，10 fps。留出层 garden/1 在 0、100 ms 的实际预测分数 0.960707、0.963235。原阈值 0.9，CLI 确认 bridge 一次。错时间、摘要、楼层、区域、原片变化均拒绝。此为清晰裁剪的可行性正例，不代表泛化率或世界定位。窗口退出和无效遮挡矩形为替身测试。异常子进程写入额外暂存文件后拒绝发布、清理且保留同名邻文件，未验证断电恢复。
+
+### 0.11.2
+Linux 执行 python -m pytest -q tests/test_job.py tests/test_staging.py tests/test_verified_route.py，13 项通过，Windows 专项 2 项跳过。实杀持有双锁的暂存写入测试进程，新 CLI 进程回收。活动任务、额外文件、身份替换拒绝，旁边已提交结果保持不变。未模拟断电或实杀完整解码进程树。
+
+Windows 专项 test_native_scope 用独立 Qt 原生线程解码原创 MJPG 并访问本次生成的目录外探针。显式降权线程必须拒绝读写，独立线程能访问即证明限制未覆盖整进程。test_restricted_prediction 和目录包 smoke 分别要求严格模式拒绝及显式线程模式的授权输入正例。CI 通过仅验证这些判据。

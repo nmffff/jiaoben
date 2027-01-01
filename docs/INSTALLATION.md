@@ -27,7 +27,7 @@ Linux x86-64 可在 --predict 命令加 --restrict-files，要求 Landlock ABI 3
 4. 选择片段和时间点，点“保存所选参考图”。分析目录中的 review-*/approved 保存原关键帧 JPEG、以摘要命名的灰度 PNG 和 review.json。PNG 可供后续人工核验，使用前仍需来源审批、独立地图与楼层标注、ROI 和角色锚点。它不会自动加入训练集。保存参考图不授予后续使用许可。
 5. 逐项检查候选网格、起点、目标和交互帧。只有时间连续、时钟可靠、地图稳定且存在开启反馈的已知网格才允许确认。勾选复核后载入，再按“开始任务”模拟，Esc 停止。未知画面仅保存参考图，主界面原路线仍独立存在，留意路线栏。模拟结果不证明真实收集。
 
-Windows 可选 --predict 输入目录 --restrict-files，输出使用单独的 --out 目录。预测子进程为白名单文件建立最多 8 GiB 临时副本，仅修改新副本与暂存目录 DACL，随后对当前读写线程应用受限令牌。外部拒读和输入拒写探针、正向可读、实际预测均须通过。任何设置失败均不降级。外部 OCR 禁用。此限制不覆盖整个进程、原生辅助线程、已打开的句柄或网络，不应用来处理不可信程序。
+Windows 可选 --predict 输入目录 --windows-thread-limits，输出使用单独的 --out 目录。预测子进程为白名单文件建立最多 8 GiB 临时副本，仅修改新副本与暂存目录 DACL，随后对当前读写线程应用受限令牌。外部拒读和输入拒写探针、正向可读、实际预测均须通过。任何设置失败均不降级。外部 OCR 禁用。此限制不覆盖整个进程、原生辅助线程、已打开的句柄或网络，不应用来处理不可信程序。
 
 ## 0.11 跨会话复核和撤销
 
@@ -40,7 +40,7 @@ Windows 可选 --predict 输入目录 --restrict-files，输出使用单独的 -
 
 在内部测试目录执行 `GameVisionAgent.exe --itinerary routes/itinerary.json --out runs/nodes`。开发环境将程序名替换为 `python main.py`。报告写入唯一的 itinerary-*/report.json。仅接受 synthetic-itinerary-v1 明示的模拟观测。先确认起点，再经加载事件、落点参照物双次确认跨层。一处已开跳过，一处收集，报告计数为 1。未知状态、冲突反馈、缺失传送证据或超过重试上限会拒绝，未完成观测不能作为成功。该命令不会寻找或操作任何游戏窗口。
 
-Windows --restrict-files 在工作进程进入预测前加入 Job Object，单进程，进程提交内存上限 2 GiB。最后一个作业句柄关闭时终止作业。主读写线程和专门的辅助探针线程分别安装受限令牌。Job 本身不提供文件白名单，原生库自行创建的线程和网络未被同等隔离。设置失败直接中止，不能用于执行不可信代码。
+Windows --windows-thread-limits 在工作进程进入预测前加入 Job Object，单进程，进程提交内存上限 2 GiB。最后一个作业句柄关闭时终止作业。主读写线程和专门的辅助探针线程分别安装受限令牌。Job 本身不提供文件白名单，原生库自行创建的线程和网络未被同等隔离。设置失败直接中止，不能用于执行不可信代码。
 
 `GameVisionAgent.exe --check-playback A.mp4 B.mkv C.avi --out runs/playcheck` 通过 GUI 解码管线无声读取有权处理的本地文件。使用新输出目录，整批成功写入 playback.json。此命令不保存视频画面。
 
@@ -50,3 +50,8 @@ Windows --restrict-files 在工作进程进入预测前加入 Job Object，单�
 ### 0.11.1 从已审媒体重新核验单地标
 执行 `python main.py --verified-itinerary plan.json audit/manifest.json inbox --out runs`。支持 --predict-timeout、--cancel-file 和 --restrict-files。以独立保管的本地计划为信任起点。格式和原创样本生成见 tests/test_verified_route.py 的 make。计划固定 schema 为 verified-landmark-v1，指定 source_id、media_sha256、manifest_sha256、assets_sha256、interval、node 和 zone。闭区间 interval 必须正好包含同一留出来源两条已审毫秒时间，间隔最多 1500 ms。inbox 仅含这两条任务的索引、对应视频与已审参考资产。程序重新运行预测子进程，报告保留两帧证据，禁止直接提交预测替代视频。
 摘要可检查相对已知计划的文件一致性。计划与文件一起被替换时无法证明来源身份。须独立核实许可和计划。仅验证归一化参考图地标，不支持通过此入口推断传送或收集。
+
+### 0.11.2 预测边界和中断回收
+Windows 请求 --restrict-files 在启动预测前拒绝，退出码 2。仅当本地输入和依赖均可信时，才可显式选择 --predict INBOX --windows-thread-limits。常规预测未启用进程沙箱。不要以线程降权代替隔离，也不要用本工具处理不可信代码。
+
+若预测进程树被强行终止，确认任务已停止且目录由本机本次任务独占，再执行 `python main.py --recover-prediction 路径/.gva-predict-xxxxxxxx`，替换为具体的随机暂存目录。仅适用于已完成首条结果登记、支持硬链接的本地磁盘。检查父子锁、目录结构、每个数据文件及其硬链接身份。遇到未登记项、额外链接或提交目录均拒绝，不扫描相邻目录。锁与凭据用于防误删，不能防同权限恶意伪造或并发替换。仅指定可信私有目录。操作期间禁止修改目录。失败时保留剩余文件供人工复核。

@@ -13,6 +13,7 @@ import cv2
 
 from .dataset import require
 from .predict import predict
+from .staging import PREFIX, directory, guarded_worker, lease, mark, regular
 from .video import reserve
 
 OUTPUT_LIMIT = 32 * 1024**2
@@ -67,6 +68,8 @@ def _worker(
                 write(rows, sep + encode(row))
                 write(trace, sep + encode(detail))
                 count += 1
+                if count == 1:
+                    rows.flush()
 
             phase = "predict"
             if restricted and sys.platform == "win32":
@@ -95,6 +98,15 @@ def _worker(
         (stage / "error").write_text(msg[:256], encoding="utf8")
 
 
+def registered_copy(src: Path) -> bool:
+    proof = src.parent.parent / "proof"
+    if not proof.exists():
+        return False
+    directory(proof)
+    guard = proof / ("result_" + src.name)
+    return regular(src, 2) and regular(guard, 2) and guard.samefile(src)
+
+
 def fresh_output(stage: Path) -> Path:
     # 只复制已核验结果字节，避免把临时限制 SID 的访问规则带入最终目录。
     target = stage.parent / "publish"
@@ -108,7 +120,7 @@ def fresh_output(stage: Path) -> Path:
             src.is_file()
             and not src.is_symlink()
             and not getattr(info, "st_file_attributes", 0) & 0x400
-            and info.st_nlink == 1
+            and (info.st_nlink == 1 or registered_copy(src))
             and 0 < info.st_size <= remaining,
             "暂存结果类型或大小异常",
         )
@@ -147,14 +159,19 @@ def run_prediction(
     check()
     reserve(folder, OUTPUT_LIMIT)
     require(not folder.is_symlink() and not any(folder.iterdir()), "输出目录必须为空")
-    with TemporaryDirectory(dir=folder.parent) as tmp:
+    with (
+        TemporaryDirectory(dir=folder.parent, prefix=PREFIX) as tmp,
+        lease(Path(tmp), "owner", True),
+    ):
+        with lease(Path(tmp), "worker", True):
+            pass
         stage = Path(tmp) / "result"
         stage.mkdir(mode=0o700)
         ctx = mp.get_context("spawn")
         gate = ctx.Event() if restricted and sys.platform == "win32" else None
         budget = None
         process = ctx.Process(
-            target=_worker, args=(root, model, stage, restricted, gate)
+            target=guarded_worker, args=(_worker, root, model, stage, restricted, gate)
         )
         process.start()
         try:
@@ -174,6 +191,9 @@ def run_prediction(
                     reserve(folder, OUTPUT_LIMIT)
                     next_disk_check = time.monotonic() + 0.5
                 check()
+                # 首条结果写出后，受限副本已完成单链接检查。
+                if (stage / "rows").exists() and (stage / "rows").stat().st_size > 1:
+                    mark(stage.parent)
                 process.join(0.05)
             check()
             require(process.exitcode == 0, "预测进程异常退出")
