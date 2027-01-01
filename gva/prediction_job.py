@@ -22,8 +22,12 @@ def _worker(
     try:
         cv2.setNumThreads(1)
         if restricted:
+            # PyAV 首次打开容器时延迟导入字幕注册模块，先加载可信运行时代码。
+            from importlib import import_module
+
             from .restrict import restrict_files
 
+            import_module("av.subtitles")
             restrict_files(root, stage)
         budget = OUTPUT_LIMIT
         count = 0
