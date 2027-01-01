@@ -22,7 +22,11 @@ def inventory(package: Path) -> dict:
             path.suffix.lower() not in {".exe", ".dll", ".pyd", ".dylib"}
             and ".so" not in path.name
         ):
-            continue
+            if sys.platform != "win32":
+                continue
+            with path.open("rb") as fp:
+                if fp.read(2) != b"MZ":
+                    continue
         with path.open("rb") as fp:
             digest = hashlib.file_digest(fp, "sha256").hexdigest()
         files.append({"file": path.relative_to(package).as_posix(), "sha256": digest})

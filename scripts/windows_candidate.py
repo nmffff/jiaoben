@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 from scripts.packaged_predict import smoke
+from scripts.pe_graph import fingerprint, write_graph
 
 ROOT = Path.cwd()
 SDK = ROOT / "sdk"
@@ -101,6 +102,24 @@ def build() -> None:
     shutil.copy(SDK / "COPYING.LGPLv2.1", REPORT)
     shutil.copy(source / "LICENSE.txt", REPORT / "PyAV-LICENSE.txt")
     shutil.copy("minimal.json", REPORT)
+    links = {}
+    for definition in defs:
+        library = SDK / "lib" / (definition.stem.split("-")[0] + ".lib")
+        links[definition.stem.lower() + ".dll"] = dict(
+            exports_sha256=fingerprint(definition),
+            import_lib_sha256=fingerprint(library),
+        )
+    provenance = dict(
+        sdist=item["url"],
+        source_sha256=SHA,
+        wheel_sha256=fingerprint(wheel),
+        links=links,
+        ffmpeg="https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.0.1",
+        ffmpeg_sha256="679aa13a19415d5ddab91e580084e3ab20c963c8240001e5cbb955a97bdd81b1",
+    )
+    (REPORT / "link-inputs.json").write_text(
+        json.dumps(provenance, indent=2), encoding="utf8"
+    )
 
 
 def pe_imports(path: Path) -> dict:
@@ -150,6 +169,7 @@ def default_evidence(folder: Path) -> None:
         binaries=opencv_files(folder, audit["binaries"]),
         release_approved=False,
     )
+    write_graph(folder, audit["binaries"], pe_imports, notices / "pe-graph.json")
     print("Default OpenCV", json.dumps(evidence))
     if evidence["ffmpeg_available"] and not evidence["runtime_backend_verified"]:
         raise ValueError("默认 FFmpeg 可用但实载证据不足")
@@ -188,6 +208,20 @@ def verify() -> None:
     modules = probe["modules"]
     audit = json.loads(manifest.read_text(encoding="utf8"))
     evidence = json.loads((REPORT / "minimal.json").read_text(encoding="utf8"))
+    graph = write_graph(folder, audit["binaries"], pe_imports, REPORT / "pe-graph.json")
+    links = json.loads((REPORT / "link-inputs.json").read_text(encoding="utf8"))[
+        "links"
+    ]
+    imports = {
+        dll.lower()
+        for name, node in graph["nodes"].items()
+        if "/av/" in name.lower() and name.lower().endswith(".pyd")
+        for dll in node["edges"]
+    }
+    linked = sorted(imports & links.keys())
+    if not any(lib.startswith("avcodec-") for lib in linked):
+        raise ValueError("找不到 PyAV 对源码构建解码库的直接导入")
+    print("PyAV direct DLL linkage", linked)
     loaded = {
         Path(r["file"]).name: r["sha256"]
         for r in audit["binaries"]
@@ -212,6 +246,7 @@ def verify() -> None:
         json.dumps(
             dict(
                 opencv=opencv,
+                pyav_direct_imports=linked,
                 pyav_seven_dlls_verified=len(loaded) == 7,
                 loaded=loaded,
                 pyav_source=SHA,

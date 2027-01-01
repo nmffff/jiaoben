@@ -60,3 +60,31 @@ def test_opencv_evidence(monkeypatch, tmp_path):
     (tmp_path / entries[1]["file"]).write_bytes(b"changed")
     with pytest.raises(ValueError, match="摘要"):
         candidate.opencv_files(tmp_path, entries)
+
+
+def test_pe_graph(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts import pe_graph
+
+    monkeypatch.setattr(pe_graph, "distribution", lambda _: SimpleNamespace(files=[]))
+    entries = []
+    for name in ("main.exe", "a/lib.dll", "b/LIB.DLL", "deep.pyd"):
+        f = tmp_path / name
+        f.parent.mkdir(exist_ok=True)
+        f.write_bytes(name.encode())
+        entries.append(dict(file=name, sha256=pe_graph.fingerprint(f)))
+
+    def inspect(path):
+        return {
+            "import": ["Lib.dll"] if path.name == "main.exe" else ["outside.dll"],
+            "delay_import": ["deep.pyd"],
+        }
+
+    data = pe_graph.graph(tmp_path, entries, inspect)
+    assert data["ambiguous"]["lib.dll"] == ["a/lib.dll", "b/LIB.DLL"]
+    assert data["nodes"]["a/lib.dll"]["edges"]["deep.pyd"] == ["deep.pyd"]
+    assert data["external_or_unresolved"] == ["outside.dll"]
+    (tmp_path / "main.exe").write_bytes(b"other")
+    with pytest.raises(ValueError, match="摘要"):
+        pe_graph.graph(tmp_path, entries, inspect)
