@@ -27,6 +27,7 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--gui-smoke", action="store_true")
     p.add_argument("--capture-pid", type=int, help="授权测试窗口进程 ID")
+    mode.add_argument("--itinerary", type=Path, help="仅模拟多楼层节点与传送反馈复核")
     mode.add_argument("--simulate", action="store_true")
     mode.add_argument(
         "--guard-simulation",
@@ -66,6 +67,20 @@ def main():
     args = p.parse_args()
     if args.restrict_files and not args.predict:
         p.error("--restrict-files 仅用于 --predict")
+    if args.itinerary:
+        from gva.itinerary import replay
+
+        try:
+            report = replay(args.itinerary)
+            args.out.mkdir(parents=True, exist_ok=True)
+            dest = Path(mkdtemp(prefix="itinerary-", dir=args.out))
+            (dest / "report.json").write_text(
+                json.dumps(report, indent=2), encoding="utf8"
+            )
+            print(dest)
+            return int(report["state"] != "finished")
+        except (OSError, ValueError, TypeError, KeyError):
+            return 2
     if args.ocr_line:
         from dataclasses import asdict
 
