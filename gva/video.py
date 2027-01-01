@@ -11,7 +11,7 @@ import av
 import cv2
 import numpy as np
 
-from .core import MARK, Route, observe
+from .core import COLORS, MARK, Route, observe
 from .decoder import Diagnostics, check, replay
 from .motion import extract, register
 
@@ -91,10 +91,10 @@ MAX_RECORDS = 100_000
 
 
 @lru_cache(maxsize=16)
-def _axis(length: int, cells: int):
+def _axis(length: int, cells: int, offset: int = 8):
     # 只取与 INTER_AREA 角色采样点相交的源像素，保留边缘面积权重。
     scale = length / (40 * cells)
-    start = (np.arange(cells) * 40 + 8) * scale
+    start = (np.arange(cells) * 40 + offset) * scale
     index = start.astype(int)[:, None] + np.arange(int(np.ceil(scale)) + 1)
     weight = (
         np.maximum(
@@ -124,7 +124,15 @@ def _plausible_grid(image: np.ndarray, size: tuple[int, int]) -> bool:
     colors = image[y[:, None, :, None], x[None, :, None, :]]
     avg = np.einsum("ijabc,ia,jb->ijc", colors, wy, wx)
     # 原观察器半径 60，额外保留 5 级舍入余量。所有可能命中仍走完整观察器。
-    return bool(np.any(np.sum((avg - MARK) ** 2, axis=2) <= 65**2))
+    if not np.any(np.sum((avg - MARK) ** 2, axis=2) <= 65**2):
+        return False
+    # 纯色 HUD 也可能接近标记色。检查地形中心，保留原半径 55 加 5 级余量。
+    x, wx = _axis(w, cols, 20)
+    y, wy = _axis(h, rows, 20)
+    colors = image[y[:, None, :, None], x[None, :, None, :]]
+    terrain = np.einsum("ijabc,ia,jb->ijc", colors, wy, wx)
+    errors = np.sum((terrain[:, :, None, :] - COLORS) ** 2, axis=3)
+    return bool(np.all(errors.min(axis=2) <= 60**2))
 
 
 def _analyze(path, folder, size, cancel):
