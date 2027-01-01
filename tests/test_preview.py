@@ -128,3 +128,40 @@ def test_exit_during_receive():
     assert panel.view.original is None and not panel.consent.isChecked()
     panel.close()
     app.processEvents()
+
+
+def test_reused_handle_new_pid_requires_fresh_consent():
+    """原窗口仍显示时，同一 HWND 的新 PID 不得沿用旧许可。"""
+    app = QApplication.instance() or QApplication([])
+    panel = PreviewDialog()
+    panel.stop = mp.Event()
+    panel.process = SimpleNamespace(
+        pid=55,
+        is_alive=lambda: not panel.stop.is_set(),
+        join=lambda _: None,
+        close=lambda: None,
+    )
+    channel = Latest(mp.get_context("spawn"))
+    panel.messages = channel
+    panel.identity = None
+    panel.consent.setChecked(True)
+    panel.deadline = time.monotonic() + 1
+    panel.timer.start(125)
+    try:
+        channel.put(55, 33, time.monotonic(), "可见", bytes(W * H * 3))
+        panel.poll()
+        assert panel.identity == 33 and panel.view.original is not None
+        channel.put(56, 33, time.monotonic(), "可见", b"\xff" * (W * H * 3))
+        panel.poll()
+        assert panel.status.text() == "身份变化，需重新授权"
+        assert panel.stop.is_set() and not panel.timer.isActive()
+        assert panel.process is panel.messages is panel.identity is None
+        assert not panel.consent.isChecked() and panel.view.original is None
+        channel.put(55, 33, time.monotonic(), "可见", bytes(W * H * 3))
+        panel.poll()
+        assert panel.view.original is None
+        panel.open_fixture()
+        assert panel.process is None and panel.status.text() == "请先确认本次只读许可"
+    finally:
+        panel.close()
+        app.processEvents()

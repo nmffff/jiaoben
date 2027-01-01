@@ -244,3 +244,6 @@ Linux OpenSSH 10.0p2 运行 python -m pytest -q tests/test_verified_route.py::te
 
 ### 0.11.6 打包 CLI 补测
 Linux 使用 GVA_SIGNED_CLI=main.py python -m pytest -q tests/test_verified_route.py::test_signed_sequence，独立进程专项 1 通过。Windows 工作流新增 Verify packaged signed itinerary with system OpenSSH，直接运行默认目录包 EXE。临时密钥、原创视频和输出均留在测试临时目录。检查双节点完成、系统公钥指纹一致，错钥、计划及摘要绑定文件改动、损坏或缺失签名退出 2，原报告保持不变。缺工具或不支持签名不能通过打包专项。Windows 结论须查看对应 CI 步骤，不从 Linux 推断。
+
+### 0.11.6 句柄复用回归
+Linux Qt 离屏执行 python -m pytest -q tests/test_preview.py::test_reused_handle_new_pid_requires_fresh_consent，1 项通过。模拟通道先显示 PID 55 的句柄 33，再注入 PID 56 同句柄、时间有效且标为可见的异色帧。预览清空、定时器停止、通道解绑、撤销许可，旧通道迟到消息无效，未重新同意不能重开。既有拒绝逻辑满足该场景。未实测 Win32 句柄复用、真实重启或 PID 与句柄同时复用。
