@@ -101,3 +101,49 @@ def test_cancel_at_commit(tmp_path, monkeypatch):
         run_prediction(inbox, None, out, 60, cancel)
     assert not list(out.iterdir())
     assert not list(tmp_path.rglob("predictions.json"))
+
+
+def test_restricted_prediction(tmp_path):
+    import subprocess
+    import sys
+
+    manifest = make(tmp_path)
+    tasks = tmp_path / "index"
+    tasks.write_text(json.dumps(blind_tasks(manifest)))
+    inbox = tmp_path / "inbox"
+    bind(inbox, tasks)
+    out = tmp_path / "out"
+    out.mkdir()
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from pathlib import Path
+import sys
+from gva.restrict import restrict_files
+root=Path(sys.argv[1])
+try:
+    restrict_files(root/'inbox',root/'out')
+except OSError:
+    sys.exit(77)
+(root/'inbox/tasks.json').read_bytes()
+for path,mode in [(root/'index','rb'),(root/'inbox/forbidden','xb')]:
+    try:
+        path.open(mode)
+    except PermissionError:
+        continue
+    raise AssertionError("unexpected access")
+""",
+            str(tmp_path),
+        ],
+        timeout=20,
+    )
+    if probe.returncode == 77:
+        with pytest.raises(ValueError):
+            run_prediction(inbox, None, out, 60, None, restricted=True)
+        assert not list(out.iterdir())
+    else:
+        assert probe.returncode == 0
+        run_prediction(inbox, None, out, 60, None, restricted=True)
+        assert len(json.loads((out / "predictions.json").read_bytes())) == 9

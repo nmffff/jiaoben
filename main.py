@@ -49,7 +49,14 @@ def main():
     p.add_argument("--cancel-file", type=Path, help="此文件出现即取消预测")
     p.add_argument("--tessdata", type=Path)
     p.add_argument("--out", type=Path, default=output())
+    p.add_argument(
+        "--restrict-files",
+        action="store_true",
+        help="Linux x86-64 预测子进程强制 Landlock 文件限制",
+    )
     args = p.parse_args()
+    if args.restrict_files and not args.predict:
+        p.error("--restrict-files 仅用于 --predict")
     if args.ocr_line:
         from dataclasses import asdict
 
@@ -124,6 +131,7 @@ def main():
                     folder,
                     args.predict_timeout,
                     args.cancel_file,
+                    restricted=args.restrict_files,
                 )
                 print(folder)
                 return 0

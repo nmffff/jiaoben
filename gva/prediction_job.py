@@ -16,9 +16,15 @@ from .video import reserve
 OUTPUT_LIMIT = 32 * 1024**2
 
 
-def _worker(root: Path, model: Path | None, stage: Path) -> None:
+def _worker(
+    root: Path, model: Path | None, stage: Path, restricted: bool = False
+) -> None:
     try:
         cv2.setNumThreads(1)
+        if restricted:
+            from .restrict import restrict_files
+
+            restrict_files(root, stage)
         budget = OUTPUT_LIMIT
         count = 0
 
@@ -60,9 +66,16 @@ def _worker(root: Path, model: Path | None, stage: Path) -> None:
 
 
 def run_prediction(
-    root: Path, model: Path | None, folder: Path, timeout: float, cancel: Path | None
+    root: Path,
+    model: Path | None,
+    folder: Path,
+    timeout: float,
+    cancel: Path | None,
+    *,
+    restricted: bool = False,
 ) -> None:
     require(0 < timeout <= 86400, "预测超时设置")
+    require(not restricted or model is None, "文件隔离模式不允许外部 OCR")
     deadline = time.monotonic() + timeout
 
     def check() -> None:
@@ -76,7 +89,7 @@ def run_prediction(
         stage = Path(tmp) / "result"
         stage.mkdir(mode=0o700)
         process = mp.get_context("spawn").Process(
-            target=_worker, args=(root, model, stage)
+            target=_worker, args=(root, model, stage, restricted)
         )
         process.start()
         try:
