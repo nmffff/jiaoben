@@ -5,6 +5,7 @@ import multiprocessing as mp
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import BinaryIO
 
 import cv2
 
@@ -18,16 +19,37 @@ OUTPUT_LIMIT = 32 * 1024**2
 def _worker(root: Path, model: Path | None, stage: Path) -> None:
     try:
         cv2.setNumThreads(1)
-        rows, trace = predict(root, model)
         budget = OUTPUT_LIMIT
-        for name, data in (("trace", trace), ("rows", rows)):
-            raw = json.dumps(
-                data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        count = 0
+
+        def encode(obj: object) -> bytes:
+            return json.dumps(
+                obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")
             ).encode()
-            require(len(raw) <= budget, "输出超过预算")
-            reserve(stage, len(raw))
-            (stage / name).write_bytes(raw)
-            budget -= len(raw)
+
+        def write(fp: BinaryIO, block: bytes) -> None:
+            nonlocal budget
+            require(len(block) <= budget, "输出超过预算")
+            fp.write(block)
+            budget -= len(block)
+
+        with (stage / "rows").open("xb") as rows, (stage / "trace").open("xb") as trace:
+            write(rows, b"[")
+            write(trace, b'{"frames":[')
+
+            def emit(row: dict, detail: dict) -> None:
+                nonlocal count
+                if count % 64 == 0:
+                    reserve(stage, budget)
+                sep = b"," if count else b""
+                write(rows, sep + encode(row))
+                write(trace, sep + encode(detail))
+                count += 1
+
+            _, meta = predict(root, model, emit=emit)
+            require(count > 0 and meta.pop("frames") == [], "流式记录异常")
+            write(rows, b"]")
+            write(trace, b"]," + encode(meta)[1:])
     except Exception as exc:
         msg = (
             str(exc)
@@ -49,8 +71,10 @@ def run_prediction(
 
     check()
     reserve(folder, OUTPUT_LIMIT)
-    with TemporaryDirectory(dir=folder) as tmp:
-        stage = Path(tmp)
+    require(not folder.is_symlink() and not any(folder.iterdir()), "输出目录必须为空")
+    with TemporaryDirectory(dir=folder.parent) as tmp:
+        stage = Path(tmp) / "result"
+        stage.mkdir(mode=0o700)
         process = mp.get_context("spawn").Process(
             target=_worker, args=(root, model, stage)
         )
@@ -67,12 +91,15 @@ def run_prediction(
                 all((stage / k).is_file() for k in ("rows", "trace")), "预测结果缺失"
             )
             check()
-            (stage / "trace").replace(folder / "trace.json")
+            # 同卷目录重命名是唯一提交点，取消或崩溃不会露出单个结果文件。
+            (stage / "rows").rename(stage / "predictions.json")
+            (stage / "trace").rename(stage / "trace.json")
+            folder.rmdir()
             try:
                 check()
-                (stage / "rows").replace(folder / "predictions.json")
+                stage.rename(folder)
             except BaseException:
-                (folder / "trace.json").unlink(missing_ok=True)
+                folder.mkdir(exist_ok=True)
                 raise
         finally:
             if process.is_alive():

@@ -50,8 +50,54 @@ def test_worker_overflow(tmp_path, monkeypatch):
 
     monkeypatch.setattr(prediction_job, "OUTPUT_LIMIT", 64)
     monkeypatch.setattr(
-        prediction_job, "predict", lambda *_: ([{"field": "a" * 100}], {})
+        prediction_job, "predict", lambda *_, emit: emit({"field": "a" * 100}, {})
     )
     prediction_job._worker(tmp_path, None, tmp_path)
     assert "预算" in (tmp_path / "error").read_text(encoding="utf8")
     assert not (tmp_path / "predictions.json").exists()
+
+
+def test_stream_commit(tmp_path):
+    manifest = make(tmp_path)
+    tasks = tmp_path / "index"
+    tasks.write_text(json.dumps(blind_tasks(manifest)))
+    inbox = tmp_path / "inbox"
+    bind(inbox, tasks)
+    out = tmp_path / "out"
+    out.mkdir()
+    run_prediction(inbox, None, out, 30, None)
+    rows, trace = predict(inbox)
+    for name, value in (("predictions", rows), ("trace", trace)):
+        assert json.loads((out / (name + ".json")).read_bytes()) == json.loads(
+            json.dumps(value)
+        )
+    with pytest.raises(ValueError, match="目录必须为空"):
+        run_prediction(inbox, None, out, 30, None)
+    (tmp_path / "alias").hardlink_to(inbox / "tasks.json")
+    with pytest.raises(ValueError, match="普通文件"):
+        predict(inbox)
+
+
+def test_cancel_at_commit(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    manifest = make(tmp_path)
+    tasks = tmp_path / "index"
+    tasks.write_text(json.dumps(blind_tasks(manifest)))
+    inbox = tmp_path / "inbox"
+    bind(inbox, tasks)
+    out = tmp_path / "out"
+    out.mkdir()
+    cancel = tmp_path / "cancel"
+    original = Path.rmdir
+
+    def interrupt(path):
+        original(path)
+        if path == out:
+            cancel.touch()
+
+    monkeypatch.setattr(Path, "rmdir", interrupt)
+    with pytest.raises(ValueError, match="取消"):
+        run_prediction(inbox, None, out, 60, cancel)
+    assert not list(out.iterdir())
+    assert not list(tmp_path.rglob("predictions.json"))

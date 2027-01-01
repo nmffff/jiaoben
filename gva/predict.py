@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from itertools import islice
 from pathlib import Path
 
@@ -48,13 +49,21 @@ def _image(root: Path, digest: str, limit: int) -> np.ndarray:
     return img
 
 
-def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
+def predict(
+    root: Path,
+    model: Path | None = None,
+    *,
+    emit: Callable[[dict, dict], None] | None = None,
+) -> tuple[list, dict]:
     root = root.resolve(strict=True)
     entries = list(islice(root.iterdir(), 271))
     require(len(entries) <= 270, "预测文件过多")
     require(
         all(
-            p.is_file() and not p.is_symlink() and p.resolve().parent == root
+            p.is_file()
+            and p.stat().st_nlink == 1
+            and not p.is_symlink()
+            and p.resolve().parent == root
             for p in entries
         ),
         "预测目录只允许普通文件",
@@ -188,26 +197,27 @@ def predict(root: Path, model: Path | None = None) -> tuple[list, dict]:
             previous = current
             chests = [view.screen(hit.center) for _, hit in hits]
             require(len(chests) <= 256, "目标超限")
-            rows.append(dict(task, pose=pose, chests=chests))
-            trace.append(
-                dict(
-                    task,
-                    pose_score=match.score if match else None,
-                    status=status,
-                    frame_size=view.frame,
-                    roi=view.roi,
-                    size=view.size,
-                    anchor=view.anchor,
-                    plane_xy=plane,
-                    icon_scores=[hit.score for _, hit in hits],
-                    temporal_count=len(recovered),
-                    ocr=text,
-                )
+            row = dict(task, pose=pose, chests=chests)
+            detail = dict(
+                task,
+                pose_score=match.score if match else None,
+                status=status,
+                frame_size=view.frame,
+                roi=view.roi,
+                size=view.size,
+                anchor=view.anchor,
+                plane_xy=plane,
+                icon_scores=[hit.score for _, hit in hits],
+                temporal_count=len(recovered),
+                ocr=text,
             )
-            remaining -= len(
-                json.dumps([rows[-1], trace[-1]], ensure_ascii=False).encode()
-            )
+            remaining -= len(json.dumps([row, detail], ensure_ascii=False).encode())
             require(remaining >= 0, "诊断记录超过预算")
+            if emit is None:
+                rows.append(row)
+                trace.append(detail)
+            else:
+                emit(row, detail)
         _verify(path, digest)
     return rows, dict(
         assets_sha256=hashlib.sha256(config).hexdigest(),
