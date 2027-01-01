@@ -20,6 +20,7 @@ OUTPUT_LIMIT = 32 * 1024**2
 def _worker(
     root: Path, model: Path | None, stage: Path, restricted: bool = False
 ) -> None:
+    phase = "setup"
     try:
         cv2.setNumThreads(1)
         if restricted:
@@ -32,9 +33,11 @@ def _worker(
             if sys.platform == "win32":
                 from .winlimit import isolate
 
+                phase = "Windows ACL"
                 root = isolate(root, stage)
             else:
                 restrict_files(root, stage)
+        phase = "output"
         budget = OUTPUT_LIMIT
         count = 0
 
@@ -62,6 +65,7 @@ def _worker(
                 write(trace, sep + encode(detail))
                 count += 1
 
+            phase = "predict"
             _, meta = predict(root, model, emit=emit)
             require(count > 0 and meta.pop("frames") == [], "流式记录异常")
             write(rows, b"]")
@@ -70,7 +74,9 @@ def _worker(
         msg = (
             str(exc)
             if isinstance(exc, ValueError) and str(exc).startswith("数据准入失败")
-            else "预测失败 " + type(exc).__name__ + f" ({getattr(exc, 'winerror', 0)})"
+            else f"预测失败 {phase} "
+            + type(exc).__name__
+            + f" ({getattr(exc, 'winerror', 0)})"
         )
         (stage / "error").write_text(msg[:256], encoding="utf8")
 

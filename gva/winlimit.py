@@ -4,7 +4,6 @@ import ctypes as c
 import os
 import re
 import secrets
-import subprocess
 from ctypes import wintypes as wt
 from pathlib import Path
 
@@ -45,6 +44,57 @@ def snapshot(root: Path, copy: Path) -> None:
                 dst.write(block)
                 remaining -= len(block)
             require(not src.read(1), "隔离源增长")
+
+
+def grant(path: Path, sid: str, rights: int) -> None:
+    """仅合并临时对象 DACL，使用二进制 SID，不进行账户名解析。"""
+
+    class Trustee(c.Structure):
+        _fields_ = [
+            ("multiple", c.c_void_p),
+            ("operation", wt.DWORD),
+            ("form", wt.DWORD),
+            ("kind", wt.DWORD),
+            ("name", c.c_void_p),
+        ]
+
+    class Entry(c.Structure):
+        _fields_ = [
+            ("rights", wt.DWORD),
+            ("mode", wt.DWORD),
+            ("inherit", wt.DWORD),
+            ("trustee", Trustee),
+        ]
+
+    adv = c.WinDLL("advapi32", use_last_error=True)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    key = c.c_wchar_p(str(path))
+    descriptor = c.c_void_p()
+    old = c.c_void_p()
+    acl = c.c_void_p()
+    ptr = c.c_void_p()
+
+    def check(code):
+        if code:
+            raise c.WinError(code)
+
+    try:
+        if not adv.ConvertStringSidToSidW(c.c_wchar_p(sid), c.byref(ptr)):
+            raise c.WinError(c.get_last_error())
+        check(
+            adv.GetNamedSecurityInfoW(
+                key, 1, 4, None, None, c.byref(old), None, c.byref(descriptor)
+            )
+        )
+        if not old:
+            raise PermissionError("临时目录缺少 DACL")
+        entry = Entry(rights, 1, 3, Trustee(None, 0, 0, 0, ptr))
+        check(adv.SetEntriesInAclW(1, c.byref(entry), old, c.byref(acl)))
+        check(adv.SetNamedSecurityInfoW(key, 1, 4, None, None, acl, None))
+    finally:
+        for address in (descriptor, acl, ptr):
+            if address:
+                kernel.LocalFree(address)
 
 
 def lower_thread(sid: str) -> None:
@@ -89,22 +139,8 @@ def isolate(root: Path, stage: Path) -> Path:
     probe.write_bytes(b"synthetic permission probe")
     snapshot(root, inbox)
     sid = "S-1-5-21-" + "-".join(str(secrets.randbits(31)) for _ in range(3)) + "-1001"
-    system = c.create_unicode_buffer(32768)
-    if not 0 < c.windll.kernel32.GetSystemDirectoryW(system, len(system)) < len(system):
-        raise OSError("系统目录不可用")
-    for folder, access in ((inbox, "RX"), (stage, "M")):
-        subprocess.run(
-            [
-                str(Path(system.value) / "icacls.exe"),
-                str(folder),
-                "/grant",
-                f"*{sid}:(OI)(CI){access}",
-            ],
-            check=True,
-            timeout=20,
-            capture_output=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+    grant(inbox, sid, 0x1200A9)
+    grant(stage, sid, 0x1301BF)
     lower_thread(sid)
     # 先测试可读与拒绝边界，任何异常都终止本次预测。
     for file, mode in (

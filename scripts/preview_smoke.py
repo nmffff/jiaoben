@@ -34,7 +34,7 @@ def main():
         dialog.shutdown()
     assert states and dialog.view.original is None and dialog.process is None
     data = dict(states=sorted(states), visible_polls=visible)
-    print("owned preview", data)
+    print("owned preview", json.dumps(data))
     Path("runs/native/preview-status.json").write_text(
         json.dumps(data), encoding="utf8"
     )
