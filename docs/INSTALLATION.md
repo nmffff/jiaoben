@@ -15,6 +15,6 @@ py -3.12 -m venv .venv
 
 ## 只读状态与文件限制
 
-仅在获许可且无敏感信息的 Windows 测试桌面，执行 `GameVisionAgent.exe --guard-simulation "测试窗口完整标题" --allow-read-only-capture --cancel-file stop.flag --out runs/guard`。启动前须保证目标窗口处于前台。创建 stop.flag 或终端 Ctrl+C 取消。只将窗口状态交给内置模拟，报告图像来自模拟。标题不会证明进程身份，同名窗口、遮挡和最小化均须防范。失焦或采样失败会停止。普通 --simulate 不采样。
+仅在获许可且无敏感信息的 Windows 测试桌面，执行 `GameVisionAgent.exe --guard-simulation "测试窗口完整标题" --capture-pid 1234 --allow-read-only-capture --cancel-file stop.flag --out runs/guard`。将 1234 换为授权测试进程 ID，采样前后核对 PID 和首次绑定的窗口句柄。启动前须保证目标窗口处于前台。创建 stop.flag 或终端 Ctrl+C 取消。只将窗口状态交给内置模拟，报告图像来自模拟。仍须防范句柄和 PID 复用，同名窗口、遮挡和最小化均须防范。失焦或采样失败会停止。普通 --simulate 不采样。
 
 Linux x86-64 可在 --predict 命令加 --restrict-files，要求 Landlock ABI 3+。仅限制预测子进程安装规则后的文件访问，输入只读、暂存目录可写，不允许外部 OCR。不能隔离已打开句柄、文件元数据、网络或父进程。缺少支持时拒绝预测。Windows 尚无等价边界。

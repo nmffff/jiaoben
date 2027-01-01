@@ -35,10 +35,27 @@ def client_box(api, hwnd: wt.HWND) -> tuple[int, int, int, int] | None:
 
 
 class Monitor:
-    def __init__(self, seconds: float = 3):
+    def __init__(self, seconds: float = 3, *, expected_pid: int | None = None):
+        if expected_pid is not None and not 0 < expected_pid <= 0xFFFFFFFF:
+            raise ValueError("窗口进程 ID 无效")
+        self.expected_pid = expected_pid
+        self.bound_handle = None
         self.last = None
         self.changed = 0.0
         self.seconds = seconds
+
+    def matches(self, api, hwnd: wt.HWND) -> bool:
+        if self.expected_pid is None:
+            return True
+        owner = wt.DWORD()
+        if (
+            not api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            or owner.value != self.expected_pid
+        ):
+            return False
+        if self.bound_handle is None:
+            self.bound_handle = hwnd.value
+        return self.bound_handle == hwnd.value
 
     def classify(self, img: np.ndarray | None, now: float) -> str:
         if img is None:
@@ -72,6 +89,9 @@ class Monitor:
             if api.GetForegroundWindow() != handle or api.IsIconic(hwnd):
                 self.last = None
                 return "unfocused", None
+            if not self.matches(api, hwnd):
+                self.last = None
+                return "identity_changed", None
             before = client_box(api, hwnd)
             if before is None:
                 return self.classify(None, monotonic()), None
@@ -84,6 +104,9 @@ class Monitor:
             ):
                 self.last = None
                 return "unfocused", None
+            if not self.matches(api, hwnd):
+                self.last = None
+                return "identity_changed", None
             if client_box(api, hwnd) != before or rgb.size != (
                 bounds[2] - bounds[0],
                 bounds[3] - bounds[1],

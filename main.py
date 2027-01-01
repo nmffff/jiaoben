@@ -26,6 +26,7 @@ def main():
     p.add_argument("--config", type=Path, default=ROOT / "config/default.json")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--gui-smoke", action="store_true")
+    p.add_argument("--capture-pid", type=int, help="授权测试窗口进程 ID")
     mode.add_argument("--simulate", action="store_true")
     mode.add_argument(
         "--guard-simulation",
@@ -207,9 +208,12 @@ def main():
             if (
                 not args.allow_read_only_capture
                 or not args.guard_simulation.strip()
+                or not 0 < (args.capture_pid or 0) <= 0xFFFFFFFF
                 or not args.cancel_file
             ):
-                p.error("需完整标题、--allow-read-only-capture 和 --cancel-file")
+                p.error(
+                    "需完整标题、--capture-pid、--allow-read-only-capture 和 --cancel-file"
+                )
         from gva.recovery import attach
 
         a = create(args.route, args.config)
@@ -218,10 +222,15 @@ def main():
             while a.state == "running":
                 a.tick()
         else:
-            from gva.capture import guarded_simulation
+            from gva.capture import Monitor, guarded_simulation
 
             try:
-                guarded_simulation(a, args.guard_simulation, args.cancel_file.exists)
+                guarded_simulation(
+                    a,
+                    args.guard_simulation,
+                    args.cancel_file.exists,
+                    monitor=Monitor(expected_pid=args.capture_pid),
+                )
             except KeyboardInterrupt:
                 a.stop("cancelled")
         a.save(args.out)

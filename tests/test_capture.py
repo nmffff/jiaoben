@@ -85,6 +85,10 @@ def test_guarded_route(tmp_path, monkeypatch):
         main()
     assert not calls
     args.append("--allow-read-only-capture")
+    with pytest.raises(SystemExit):
+        main()
+    args.extend(["--capture-pid", "177"])
+    assert not calls
 
     def interrupted(self, title):
         cancel.touch()
@@ -117,3 +121,21 @@ def test_guard_cancels_delayed_motion():
     )
     assert agent.state == "safety_stop" and agent.port.queued is None
     assert agent.actions[-1]["event"] == "unfocused"
+
+
+def test_owner_and_window_pinned():
+    from ctypes import wintypes
+    from types import SimpleNamespace
+
+    ids = iter([23, 42, 42, 23])
+
+    def owner(hwnd, output):
+        output._obj.value = next(ids)
+        return 1
+
+    api = SimpleNamespace(GetWindowThreadProcessId=owner)
+    monitor = Monitor(expected_pid=42)
+    assert not monitor.matches(api, wintypes.HWND(1))
+    assert monitor.matches(api, wintypes.HWND(2))
+    assert not monitor.matches(api, wintypes.HWND(3))
+    assert not monitor.matches(api, wintypes.HWND(2))
