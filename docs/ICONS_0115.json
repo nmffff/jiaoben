@@ -1,0 +1,416 @@
+{
+  "baseline": "10d42a8936ee50baec669ac138c2a34e309ac6ac",
+  "opencv": "4.12.0",
+  "threads": 1,
+  "results": {
+    "960013": {
+      "before": {
+        "seed": 960013,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 23,
+            "fp": 0,
+            "fn": 1
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 47,
+            "fp": 0,
+            "fn": 1
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 83,
+          "gem->gem": 83,
+          "gem->miss": 1,
+          "box->miss": 1
+        },
+        "median_ms": 99.02669199800584,
+        "p95_ms": 119.97984685658592,
+        "center_p95": 1.0,
+        "elapsed_s": 14.685
+      },
+      "after": {
+        "seed": 960013,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 84,
+          "gem->gem": 84
+        },
+        "median_ms": 95.6773845027783,
+        "p95_ms": 112.63873565694666,
+        "center_p95": 1.0,
+        "elapsed_s": 14.212
+      }
+    },
+    "9341767": {
+      "after": {
+        "seed": 9341767,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 84,
+          "gem->gem": 84
+        },
+        "median_ms": 96.14721850084607,
+        "p95_ms": 115.7549948475207,
+        "center_p95": 1.0,
+        "elapsed_s": 14.298
+      },
+      "before": {
+        "seed": 9341767,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 23,
+            "fp": 0,
+            "fn": 1
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 84,
+          "gem->gem": 83,
+          "gem->miss": 1
+        },
+        "median_ms": 95.44063600333175,
+        "p95_ms": 113.06273109948961,
+        "center_p95": 1.0,
+        "elapsed_s": 14.133
+      }
+    },
+    "63159217": {
+      "before": {
+        "seed": 63159217,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 23,
+            "fp": 0,
+            "fn": 1
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 84,
+          "gem->gem": 83,
+          "gem->miss": 1
+        },
+        "median_ms": 95.94847800326534,
+        "p95_ms": 109.01567694018013,
+        "center_p95": 1.0,
+        "elapsed_s": 14.125
+      },
+      "after": {
+        "seed": 63159217,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 84,
+          "gem->gem": 84
+        },
+        "median_ms": 95.8963910015882,
+        "p95_ms": 111.98810085115838,
+        "center_p95": 1.0,
+        "elapsed_s": 14.233
+      }
+    },
+    "57168301": {
+      "after": {
+        "seed": 57168301,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 23,
+            "fp": 0,
+            "fn": 1
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 83,
+          "gem->gem": 84,
+          "box->miss": 1
+        },
+        "median_ms": 94.74648800096475,
+        "p95_ms": 118.40581004726118,
+        "center_p95": 1.0,
+        "elapsed_s": 14.191
+      },
+      "before": {
+        "seed": 57168301,
+        "per_group": 24,
+        "cases": {
+          "covered": {
+            "tp": 23,
+            "fp": 0,
+            "fn": 1
+          },
+          "small": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "angle": {
+            "tp": 24,
+            "fp": 0,
+            "fn": 0
+          },
+          "near": {
+            "tp": 48,
+            "fp": 0,
+            "fn": 0
+          },
+          "overlap": {
+            "tp": 47,
+            "fp": 0,
+            "fn": 1
+          },
+          "negative": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0
+          }
+        },
+        "confusion": {
+          "box->box": 83,
+          "gem->gem": 83,
+          "box->miss": 1,
+          "gem->miss": 1
+        },
+        "median_ms": 94.97205199295422,
+        "p95_ms": 114.16809670408834,
+        "center_p95": 1.0,
+        "elapsed_s": 14.141
+      }
+    },
+    "178625": {
+      "before": {
+        "seed": 178625,
+        "n": 24,
+        "tp": 24,
+        "fp": 0,
+        "fn": 0,
+        "mixed_floor_accept": 0,
+        "elapsed_s": 28.641
+      },
+      "after": {
+        "seed": 178625,
+        "n": 24,
+        "tp": 24,
+        "fp": 0,
+        "fn": 0,
+        "mixed_floor_accept": 0,
+        "elapsed_s": 27.593
+      }
+    },
+    "overlay": {
+      "before": {
+        "seed": 7124389,
+        "n": 24,
+        "tp": 36,
+        "fp": 0,
+        "fn": 12,
+        "decoy_accept": 0,
+        "median_ms": 98.61871099565178,
+        "p95_ms": 110.581074552465
+      },
+      "after": {
+        "seed": 7124389,
+        "n": 24,
+        "tp": 39,
+        "fp": 0,
+        "fn": 9,
+        "decoy_accept": 0,
+        "median_ms": 100.02651499962667,
+        "p95_ms": 125.29981925326862
+      }
+    }
+  }
+}

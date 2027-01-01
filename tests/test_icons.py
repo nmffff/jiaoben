@@ -108,3 +108,29 @@ def test_parallel_order_and_tie():
     assert classify_icons(image, library, parallel=True) == classify_icons(
         image, library, parallel=False
     )
+
+
+@pytest.mark.parametrize("seed,index", [(960013, 7), (960013, 106), (9341767, 17)])
+def test_partial_regression(seed, index):
+    from itertools import islice
+    from math import dist
+
+    from scripts.icon_trials import icons, scenes
+
+    _, image, truth = next(islice(scenes(seed, 24), index, None))
+    hits = classify_icons(image, icons())
+    assert len(hits) == len(truth)
+    for label, center in truth:
+        assert any(
+            name == label and hit.score >= 0.84 and dist(hit.center, center) <= 4
+            for name, hit in hits
+        )
+
+
+def test_refinement_respects_stricter_threshold():
+    from itertools import islice
+
+    from scripts.icon_trials import icons, scenes
+
+    _, image, _ = next(islice(scenes(960013, 24), 7, None))
+    assert not detect(image, icons()["gem"], threshold=0.9999)

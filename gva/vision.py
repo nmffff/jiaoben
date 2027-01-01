@@ -216,16 +216,23 @@ def _planes(h: int, w: int) -> tuple[np.ndarray, np.ndarray]:
             masks.append(
                 (x - (w - 1) / 2) * np.cos(t) + (y - (h - 1) / 2) * np.sin(t) > 0
             )
+    # 奇数宽高的中心线可能在可见侧，遮挡边缘还有一像素量化误差。
+    for grid, length in ((x, w), (y, h)):
+        if length % 2:
+            for cut in (length // 2 + 1, length // 2 + 2):
+                masks.extend((grid < cut, grid >= length - cut))
     weights = np.array(masks, np.float32).reshape(len(masks), -1)
     return weights, weights.sum(axis=1)
 
 
-def _visible(patch: np.ndarray, reference: np.ndarray) -> float:
+def _visible(patch: np.ndarray, reference: np.ndarray, *, edge=False) -> float:
     """一次计算各方向的区域矩，要求可见侧相关且遮挡侧不相关。"""
     h, w = patch.shape
     if h * w > 16384:
         return 0.0
     masks, count = _planes(h, w)
+    if not edge:
+        masks, count = masks[:20], count[:20]
     a, b = (img.astype(np.float32).ravel() - 128 for img in (patch, reference))
     terms = np.stack((a, b, a * a, b * b, a * b))
     sums = cv2.gemm(terms, masks, 1, None, 0, flags=cv2.GEMM_2_T)
@@ -239,7 +246,8 @@ def _visible(patch: np.ndarray, reference: np.ndarray) -> float:
     score, variance = correlation(sums, count)
     other, _ = correlation(terms.sum(axis=1, keepdims=True) - sums, h * w - count)
     valid = (variance >= 144) & (count >= 110) & (other < 0.30)
-    valid[8:] &= score[8:] >= 0.91
+    valid[8:20] &= score[8:20] >= 0.91
+    valid[20:] &= score[20:] >= 0.93
     return float(np.max(score, where=valid, initial=0))
 
 
@@ -307,6 +315,41 @@ def _local_corr(patch: np.ndarray, model: np.ndarray) -> np.ndarray:
         return cv2.matchTemplate(patch, model, cv2.TM_CCOEFF_NORMED)
     finally:
         cv2.ipp.setUseIPP(True)
+
+
+def _refine_partial(image, icon, center, scale, angle, threshold):
+    """保留真实采样尺寸，在中心一像素邻域复核，避免奇偶尺寸切换时插值错位。"""
+    cx, cy = center
+    for delta in (0, -0.01, 0.01, -0.02, 0.02, -0.04, 0.04):
+        test = cv2.resize(icon, None, fx=scale + delta, fy=scale + delta)
+        h, w = test.shape
+        if min(h, w) < 15 or h * w > 16384:
+            continue
+        x, y = max(0, cx - w // 2 - 1), max(0, cy - h // 2 - 1)
+        sub = image[y : y + h + 2, x : x + w + 2]
+        if sub.shape[0] < h or sub.shape[1] < w:
+            continue
+        for turn in (angle - 2, angle + 2, angle):
+            model = cv2.warpAffine(
+                test,
+                cv2.getRotationMatrix2D((w / 2, h / 2), turn, 1),
+                (w, h),
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+            corr = _local_corr(sub, model)
+            for v, u in zip(*np.where(corr >= 0.60), strict=True):
+                full = float(corr[v, u])
+                score = full
+                if full < threshold:
+                    local = _visible(sub[v : v + h, u : u + w], model, edge=True)
+                    if local < 0.93:
+                        continue
+                    score = 0.9 * local + 0.1 * full
+                if score >= threshold:
+                    return Detection(
+                        (x + int(u) + w // 2, y + int(v) + h // 2), (w, h), score
+                    )
+    return None
 
 
 def detect(
@@ -384,6 +427,7 @@ def detect(
                         Detection((x + dx + w // 2, y + dy + h // 2), (w, h), score)
                     )
     # 先处理强命中。只在尚无可靠解释的位置复核可见区域。
+    fallback = []
     remaining = 6
     for peak, x, y, rotated, scale, angle in sorted(partial, key=lambda p: -p[0])[:256]:
         h, w = rotated.shape
@@ -418,6 +462,17 @@ def detect(
         score = 0.9 * visible + 0.1 * peak
         if visible >= 0.89 and score >= threshold:
             hits.append(Detection(center, (w, h), score))
+        elif peak >= 0.80 or (peak >= 0.65 and visible >= 0.75):
+            fallback.append((center, scale, angle))
+    for center, scale, angle in fallback[:3]:
+        if any(
+            hypot(center[0] - k.center[0], center[1] - k.center[1]) < 0.5 * min(k.size)
+            for k in hits
+        ):
+            continue
+        refined_hit = _refine_partial(image, icon, center, scale, angle, threshold)
+        if refined_hit:
+            hits.append(refined_hit)
     kept = []
     for item in sorted(hits, key=lambda a: -a.score):
         if all(
