@@ -25,6 +25,9 @@ def main():
     p.add_argument("--route", type=Path, default=ROOT / "routes/demo.json")
     p.add_argument("--config", type=Path, default=ROOT / "config/default.json")
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--check-playback", type=Path, nargs="+", help="无界面逐帧检查授权本地回放"
+    )
     mode.add_argument("--gui-smoke", action="store_true")
     p.add_argument("--capture-pid", type=int, help="授权测试窗口进程 ID")
     mode.add_argument("--itinerary", type=Path, help="仅模拟多楼层节点与传送反馈复核")
@@ -67,6 +70,17 @@ def main():
     args = p.parse_args()
     if args.restrict_files and not args.predict:
         p.error("--restrict-files 仅用于 --predict")
+    if args.check_playback:
+        from gva.player import check_playback
+
+        try:
+            reports = [check_playback(path) for path in args.check_playback]
+            args.out.mkdir(exist_ok=True, parents=True)
+            with (args.out / "playback.json").open("x", encoding="utf8") as f:
+                json.dump(reports, f, indent=2)
+            return 0
+        except (OSError, ValueError):
+            return 2
     if args.itinerary:
         from gva.itinerary import replay
 

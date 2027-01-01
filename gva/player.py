@@ -246,3 +246,47 @@ class Player(QDialog):
             QTimer.singleShot(40, lambda: self.done(result))
             return
         super().done(result)
+
+
+def check_playback(path: Path) -> dict:
+    """使用与 GUI 相同的解码线程和子进程，逐帧消费，不持久化画面。"""
+    import hashlib
+    from dataclasses import asdict
+    from queue import Empty
+
+    decoder = Decoder(path, 0)
+    running = hashlib.sha256()
+    count = 0
+    last = -1.0
+    decoder.start()
+    try:
+        while True:
+            try:
+                item = decoder.frames.get(timeout=30)
+            except Empty as exc:
+                raise ValueError("回放超时") from exc
+            if item is None:
+                break
+            if not isinstance(item, tuple):
+                raise ValueError("回放失败")
+            stamp, frame = item
+            if not last < stamp or not frame.size:
+                raise ValueError("无效帧")
+            last = stamp
+            count += 1
+            running.update(frame.tobytes())
+        if (
+            not count
+            or decoder.stats.repaired
+            or decoder.stats.integrity != "consistent"
+        ):
+            raise ValueError("媒体不完整或时间戳修复")
+        return dict(
+            frames=count,
+            last=last,
+            pixels_sha256=running.hexdigest(),
+            diagnostics=asdict(decoder.stats),
+        )
+    finally:
+        decoder.cancel.set()
+        decoder.wait()

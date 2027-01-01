@@ -242,6 +242,21 @@ def verify() -> None:
         raise ValueError("候选未隔离 OpenCV FFmpeg 或七库不完整")
     print("OpenCV evidence", json.dumps(opencv))
     smoke([str(exe)], REPORT / "score.json")
+    clips = [
+        ROOT / "playback-fixtures" / ("sample." + ext) for ext in ("mp4", "mkv", "avi")
+    ]
+    subprocess.run(
+        [exe, "--check-playback", *clips, "--out", REPORT],
+        check=True,
+        timeout=180,
+        env=env,
+    )
+    playback = json.loads((REPORT / "playback.json").read_text(encoding="utf8"))
+    if len(playback) != 3 or any(
+        row["frames"] != 40 or abs(row["last"] - 1.56) > 0.001 for row in playback
+    ):
+        raise ValueError("候选多格式回放失败")
+    print("Candidate MP4 MKV AVI", [row["frames"] for row in playback])
     (REPORT / "verified.json").write_text(
         json.dumps(
             dict(
