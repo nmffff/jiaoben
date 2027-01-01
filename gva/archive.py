@@ -102,7 +102,12 @@ def revoke(file: Path, settings) -> None:
 
 
 def reopen(
-    file: Path, media: Path, settings, *, hash_media=digest
+    file: Path,
+    media: Path,
+    settings,
+    *,
+    hash_media=digest,
+    link_snapshot: str | None = None,
 ) -> tuple[dict, bytes, bytes | None]:
     _, r = read_record(file, settings)
     folder = file.parent
@@ -116,8 +121,15 @@ def reopen(
         ),
         "复核目录结构",
     )
-    plain(media)
-    require(hash_media(media) == r["source_sha256"], "来源发生变化")
+    if link_snapshot is not None:
+        require(
+            r["source_kind"] == "authorized_link"
+            and link_snapshot == r["source_sha256"],
+            "链接分析快照变化",
+        )
+    else:
+        plain(media)
+        require(hash_media(media) == r["source_sha256"], "来源发生变化")
     require(read_record(file, settings)[1] == r, "复核许可已变化")
     report = json.loads(
         checked(analysis, "analysis.json", r["analysis_sha256"]),

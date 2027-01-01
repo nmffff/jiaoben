@@ -67,6 +67,7 @@ class Window(QWidget):
         self.config, self.output = config, output
         self.settings = settings
         self.review_file = None
+        self.initial_route = route
         self.agent = self.worker = None
         self.example_path = None
         self.setWindowTitle("GameVisionAgent · 离线实验室")
@@ -352,7 +353,10 @@ class Window(QWidget):
                 QMessageBox.No,
             ) != QMessageBox.Yes:
                 return
-            size = create(Path(self.route.text()), self.config).route.size
+            size = create(
+                Path(self.route.text()) if self.route.text() else self.initial_route,
+                self.config,
+            ).route.size
             self.worker = Worker(self.source.text().strip(), self.output(), size)
             self.use_result.setEnabled(False)
             self.worker.exported.connect(self.ready)
@@ -377,11 +381,24 @@ class Window(QWidget):
                     "route.json"
                 ):
                     raise ValueError("请通过设置与记录重开复核")
+                snapshot = None
+                if self.source.text().strip().startswith("https://"):
+                    if (
+                        not self.worker
+                        or self.worker.src != self.source.text().strip()
+                        or self.worker.folder != self.review_file.parents[2]
+                    ):
+                        raise ValueError("跨会话需重新选择与原摘要相同的本地素材")
+                    snapshot = self.worker.evidence["media"]
+                    self.log.appendPlainText(
+                        "仅复用本次已核验的下载快照，未重新访问链接"
+                    )
                 _, _, raw = reopen(
                     self.review_file,
                     Path(self.source.text().strip()),
                     self.settings,
                     hash_media=self.media_digest,
+                    link_snapshot=snapshot,
                 )
                 if not raw:
                     raise ValueError("无路线许可")

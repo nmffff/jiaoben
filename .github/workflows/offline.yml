@@ -116,7 +116,7 @@ jobs:
           python-version: '3.12'
       - run: 'python -m pip install --only-binary=:all: pillow==11.3.0'
       - run: python scripts/windows_minimal.py
-      - run: python -m pip install --only-binary=:all: av==16.1.0 numpy==2.2.6
+      - run: 'python -m pip install --only-binary=:all: av==16.1.0 numpy==2.2.6'
       - run: python -m scripts.playback_fixtures
       - uses: actions/upload-artifact@v6
         with:

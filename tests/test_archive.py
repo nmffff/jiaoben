@@ -68,6 +68,13 @@ def test_restart_revocation_and_changes(tmp_path, monkeypatch):
         assert not second.timer.isActive()
         path.write_bytes(before)
     assert reopen(reference, source, second.settings)[2] is None
+    linked = Workbench(out, evidence, first, kind="authorized_link")
+    linked.approve.setChecked(True)
+    linked.submit(True)
+    snapshot = linked.result_path.with_name("review.json")
+    assert reopen(snapshot, source, second.settings, link_snapshot=evidence["media"])[2]
+    with pytest.raises(ValueError, match="快照"):
+        reopen(snapshot, source, second.settings, link_snapshot="changed")
     second.open_review(True)
     with pytest.raises(ValueError, match="撤销"):
         reopen(reference, source, second.settings)
