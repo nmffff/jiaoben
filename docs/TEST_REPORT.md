@@ -192,3 +192,14 @@ python -m scripts.bench_stream --uhd 实测 3840×2160、1 fps、7200 帧独立 
 
 ### 0.10 回归
 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 共 154 项通过，55.75 秒。测试覆盖设置持久化、无权限不启动、模拟反馈帧、摘要篡改拒绝、限权快照白名单和结果重新创建。具体 Windows 运行和产物以 PR #1 当前 SHA 的 CI 为准。Windows 限权测试在临时自制素材上拒读旁路文件、拒绝追加与新建输入，成功后还须生成 9 条预测。目录包再从 CLI 做完整评分。没有使用授权游戏录像或访问真实游戏窗口。
+
+## 0.11
+
+- 本机审批与撤销见 tests/test_archive.py。跨窗口重开原始媒体，验证记录、源文件、分析清单、对应关键帧、JPEG、灰度 PNG、候选与确认路线各自变化后的拒绝。另验参考图专用范围、直链快照摘要、暂停后源变化停止和来源级撤销。均为自制本地视频，未请求真实链接。
+- python main.py --itinerary routes/itinerary.json --out runs/node-test 重放 4 个明确节点，1 个已开、1 个模拟收集。tests/test_itinerary.py 覆盖错层、缺少加载、重复时钟、未知状态、低置信度和反馈冲突。没有从游戏画面识别传送。
+- Windows 首轮 [CI 53071792434](https://github.com/nmffff/jiaoben/actions/runs/53071792434) 覆盖 Job Object 进程上限、子进程创建拒绝、读写线程与额外探针线程负向检查。测试向模拟预测子进程注入异常退出，确认不发布部分结果。父进程断电不在本次验证范围。
+- [CI 53072268723](https://github.com/nmffff/jiaoben/actions/runs/53072268723) Windows 主测试 172 项、候选 49 项通过。候选目录程序 --check-playback 读取 MP4 MPEG-4 双向帧、MKV MPEG-4 和 AVI MJPEG 各 40 帧，末帧时间均为 1.56 秒。多格式检查复用播放器的解码线程与子进程，未做显示器画质判断。
+- python -m scripts.bench_parallel 对两组各 24 幅近邻、重叠、负例交替测试，标签、位置、尺寸和分数均未变。[原始记录](PARALLEL_011.json) 中 41619 串行/并行 P95 为 140.31/160.38 ms，977133 为 165.85/143.67 ms。未见一致收益，默认串行。未扩大为真实图标精度结论。
+- [标记颜色单项预筛](MARKER_011.json) 复用 0.10 的同摘要 4K 单文件，323.00 秒，峰值 224060 KiB。与 325.54 秒相比变化不足 1%。同码率两小时文件约需 21.6 GB，工作区仅约 3.5 GB 可用。未完成常规帧率多小时单文件测试。
+- [地形和角色双预筛](MOTION_011.json) 使用相同脚本 python -m scripts.bench_motion，输入 SHA-256 与 0.10 完全一致。300 秒 24 fps 4K 全片分析 127.30 秒，约 56.56 帧/秒，较 325.54 秒缩短 60.9%，峰值 223048 KiB。输入字节、7,200 帧、完整性诊断、1,066 条关键帧、图片字节、跳过数和不导出结果一致。素材生成 248.66 秒未计入分析。该比较为单机单次记录，并非真实游戏或每帧定位检测延迟承诺。预筛只对高分辨率缩小场景启用，先对角色与地形采样点计算面积加权色差，保留 5 级舍入余量，可能匹配时仍调用原观察器。test_sparse_grid_prefilter 覆盖四种尺寸和边界色差。
+- 本地 QT_QPA_PLATFORM=offscreen python -m pytest -q 共 172 项通过、1 项 Windows 专用测试跳过，105.32 秒。运行期间另有素材生成，时间不作性能基线。ruff check、ruff format --check 通过。
