@@ -176,8 +176,8 @@ def run_prediction(
                 all((stage / k).is_file() for k in ("rows", "trace")), "预测结果缺失"
             )
             check()
-            if restricted and sys.platform == "win32":
-                stage = fresh_output(stage)
+            # 任意平台均不发布残留文件、链接或额外内容。
+            stage = fresh_output(stage)
             # 同卷目录重命名是唯一提交点，取消或崩溃不会露出单个结果文件。
             (stage / "rows").rename(stage / "predictions.json")
             (stage / "trace").rename(stage / "trace.json")

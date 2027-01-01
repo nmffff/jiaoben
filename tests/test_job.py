@@ -257,3 +257,22 @@ def test_abrupt_exit_cleanup(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="异常退出"):
         run_prediction(tmp_path, None, out, 30, None)
     assert list(tmp_path.iterdir()) == [out] and not list(out.iterdir())
+
+
+def _unexpected_file(*args):
+    for name in ("rows", "trace", "stale"):
+        (args[2] / name).write_bytes(b"partial")
+
+
+def test_extra_file_cleanup(tmp_path, monkeypatch):
+    from gva import prediction_job
+
+    monkeypatch.setattr(prediction_job, "_worker", _unexpected_file)
+    out = tmp_path / "out"
+    out.mkdir()
+    sibling = tmp_path / "stale"
+    sibling.write_bytes(b"keep")
+    with pytest.raises(ValueError, match="暂存结果异常"):
+        run_prediction(tmp_path, None, out, 30, None)
+    assert set(tmp_path.iterdir()) == {out, sibling}
+    assert sibling.read_bytes() == b"keep" and not list(out.iterdir())

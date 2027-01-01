@@ -54,6 +54,8 @@ def test_overlap():
         GetWindow=lambda *_: 22,
     )
     assert visible(api, 11, 42) == "可能遮挡"
+    api.GetWindowRect = lambda h, p: box(h, p) if h.value == 11 else True
+    assert visible(api, 11, 42) == "可能遮挡"
     assert visible(api, 11, 43) == "身份变化"
     api.GetWindow = lambda *_: 0
     assert visible(api, 11, 42) == "可见"
@@ -104,5 +106,25 @@ def test_layout_invalidates():
         panel.poll()
         assert (panel.view.original is not None) == (state == "可见")
     assert panel.process is None and not panel.consent.isChecked()
+    panel.close()
+    app.processEvents()
+
+
+def test_exit_during_receive():
+    app = QApplication.instance() or QApplication([])
+    panel = PreviewDialog()
+    alive = iter([True, False, False, False])
+    panel.process = SimpleNamespace(
+        pid=55, is_alive=lambda: next(alive), join=lambda _: None, close=lambda: None
+    )
+    panel.stop = mp.Event()
+    panel.messages = Latest(mp.get_context("spawn"))
+    panel.identity = 33
+    panel.deadline = time.monotonic() + 1
+    panel.consent.setChecked(True)
+    panel.messages.put(55, 33, time.monotonic(), "可见", bytes(W * H * 3))
+    panel.poll()
+    assert panel.process is None and panel.identity is None
+    assert panel.view.original is None and not panel.consent.isChecked()
     panel.close()
     app.processEvents()

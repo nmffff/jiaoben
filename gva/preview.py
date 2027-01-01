@@ -41,7 +41,11 @@ def visible(api, hwnd: int, pid: int) -> str:
     ):
         return "失焦"
     rect = wt.RECT()
-    if not api.GetWindowRect(handle, ctypes.byref(rect)):
+    if (
+        not api.GetWindowRect(handle, ctypes.byref(rect))
+        or rect.right <= rect.left
+        or rect.bottom <= rect.top
+    ):
         return "几何未知"
     for _ in range(256):
         above = api.GetWindow(handle, 3)
@@ -50,9 +54,14 @@ def visible(api, hwnd: int, pid: int) -> str:
         handle = wt.HWND(above)
         if api.IsWindowVisible(handle) and not api.IsIconic(handle):
             other = wt.RECT()
-            if not api.GetWindowRect(handle, ctypes.byref(other)) or (
-                max(rect.left, other.left) < min(rect.right, other.right)
-                and max(rect.top, other.top) < min(rect.bottom, other.bottom)
+            if (
+                not api.GetWindowRect(handle, ctypes.byref(other))
+                or other.right <= other.left
+                or other.bottom <= other.top
+                or (
+                    max(rect.left, other.left) < min(rect.right, other.right)
+                    and max(rect.top, other.top) < min(rect.bottom, other.bottom)
+                )
             ):
                 return "可能遮挡"
     return "层级未知"
@@ -243,7 +252,8 @@ class PreviewDialog(QDialog):
             self.shutdown(reason="布局变化，需重新授权")
             return
         if (
-            pid != self.process.pid
+            not self.process.is_alive()
+            or pid != self.process.pid
             or not handle
             or self.identity not in (None, handle)
             or status == "身份变化"
@@ -265,6 +275,7 @@ class PreviewDialog(QDialog):
 
     def shutdown(self, checked=False, *, reason="已停止"):
         self.timer.stop()
+        self.identity = None
         self.view.clear()
         if self.process:
             self.stop.set()

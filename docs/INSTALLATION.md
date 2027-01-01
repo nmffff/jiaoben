@@ -46,3 +46,7 @@ Windows --restrict-files 在工作进程进入预测前加入 Job Object，单�
 
 ### 离线视觉节点
 用 `python main.py --itinerary visual.json --out runs`。示例构造见 tests/test_itinerary.py 的 visual_fixture 和 tests/test_view.py 的 test_wide。根字段 schema 取 visual-itinerary-v1，nodes 沿用 routes/itinerary.json，source_id 和 media_sha256 绑定同一来源。zones 每项含 map、floor、landmark、box，矩形为参考图归一化左上和右下坐标，左闭右开。observations 逐项填 prediction（predictions.json 单行）、trace（trace.json 中对应 frames 项）与 feedback（通常为空对象，模拟加载用 {"state":"loading"}，模拟收集用 {"target":"B","outcome":"collected"}）。要求固定视图和显式角色锚点，定位分数至少 0.9 且双帧确认。仅校验输入一致性，不能认证原媒体或从图标推断收集。文件上限 8 MiB。
+
+### 0.11.1 从已审媒体重新核验单地标
+执行 `python main.py --verified-itinerary plan.json audit/manifest.json inbox --out runs`。支持 --predict-timeout、--cancel-file 和 --restrict-files。以独立保管的本地计划为信任起点。格式和原创样本生成见 tests/test_verified_route.py 的 make。计划固定 schema 为 verified-landmark-v1，指定 source_id、media_sha256、manifest_sha256、assets_sha256、interval、node 和 zone。闭区间 interval 必须正好包含同一留出来源两条已审毫秒时间，间隔最多 1500 ms。inbox 仅含这两条任务的索引、对应视频与已审参考资产。程序重新运行预测子进程，报告保留两帧证据，禁止直接提交预测替代视频。
+摘要可检查相对已知计划的文件一致性。计划与文件一起被替换时无法证明来源身份。须独立核实许可和计划。仅验证归一化参考图地标，不支持通过此入口推断传送或收集。

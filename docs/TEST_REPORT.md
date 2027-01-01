@@ -211,3 +211,6 @@ python -m scripts.bench_stream --uhd 实测 3840×2160、1 fps、7200 帧独立 
 
 ### 视觉节点与预览失效
 Linux 离屏执行 python -m pytest -q tests/test_{preview,itinerary,bench_motion}.py tests/test_view.py::test_wide，19 项通过。原创宽幅视频前两帧实际预测低于 0.9，均请求重定位，确认 0 个节点。独立模拟跨层、已开、丢失恢复、收集共确认 4 节点，新增收集 1。布局变化清空预览并撤销同意。模拟编码失败与超时均清理本次暂存，保留同名邻文件。未实测断电、混合 DPI、授权实录或实机。
+
+### 0.11.1 单地标来源核验
+Linux 离屏运行 python -m pytest -q tests/test_{verified_route,job,preview}.py，17 通过、Windows Job Object 专项 1 跳过。原创纹理种子 947221、947222，MJPG 384×288，10 fps。留出层 garden/1 在 0、100 ms 的实际预测分数 0.960707、0.963235。原阈值 0.9，CLI 确认 bridge 一次。错时间、摘要、楼层、区域、原片变化均拒绝。此为清晰裁剪的可行性正例，不代表泛化率或世界定位。窗口退出和无效遮挡矩形为替身测试。异常子进程写入额外暂存文件后拒绝发布、清理且保留同名邻文件，未验证断电恢复。

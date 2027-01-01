@@ -30,6 +30,13 @@ def main():
     )
     mode.add_argument("--gui-smoke", action="store_true")
     p.add_argument("--capture-pid", type=int, help="授权测试窗口进程 ID")
+    mode.add_argument(
+        "--verified-itinerary",
+        type=Path,
+        nargs=3,
+        metavar=("PLAN", "MANIFEST", "INBOX"),
+        help="重新推理审核片段并核验单地标",
+    )
     mode.add_argument("--itinerary", type=Path, help="仅模拟多楼层节点与传送反馈复核")
     mode.add_argument("--simulate", action="store_true")
     mode.add_argument(
@@ -68,8 +75,8 @@ def main():
         help="Windows 预测读写线程或 Linux x86-64 Landlock 强制文件限制",
     )
     args = p.parse_args()
-    if args.restrict_files and not args.predict:
-        p.error("--restrict-files 仅用于 --predict")
+    if args.restrict_files and not (args.predict or args.verified_itinerary):
+        p.error("--restrict-files 仅用于 --predict 或 --verified-itinerary")
     if args.check_playback:
         from gva.player import check_playback
 
@@ -81,11 +88,21 @@ def main():
             return 0
         except (OSError, ValueError):
             return 2
-    if args.itinerary:
+    if args.itinerary or args.verified_itinerary:
         from gva.itinerary import replay
 
         try:
-            report = replay(args.itinerary)
+            if args.verified_itinerary:
+                from gva.verified_route import verified
+
+                report = verified(
+                    *args.verified_itinerary,
+                    timeout=args.predict_timeout,
+                    cancel=args.cancel_file,
+                    restricted=args.restrict_files,
+                )
+            else:
+                report = replay(args.itinerary)
             args.out.mkdir(parents=True, exist_ok=True)
             dest = Path(mkdtemp(prefix="itinerary-", dir=args.out))
             (dest / "report.json").write_text(
