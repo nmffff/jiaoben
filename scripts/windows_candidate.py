@@ -173,6 +173,9 @@ def verify() -> None:
     collect(folder)
     manifest = folder / "notices" / "binary-audit.json"
     shutil.copy(manifest, REPORT)
+    shutil.copy(manifest.parent / "versions.json", REPORT)
+    for name in ("LICENSE", "LICENSE-3RD-PARTY"):
+        shutil.copy(manifest.parent / f"opencv-python-headless-{name}.txt", REPORT)
     exe = folder / "GameVisionAgent.exe"
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     for mode in ("codec-probe", "gui-smoke"):
@@ -198,7 +201,7 @@ def verify() -> None:
     opencv = dict(
         **probe["opencv"],
         binaries=opencv_files(folder, audit["binaries"]),
-        scope="Build flags and PE imports only. Static codecs and dynamic plugins remain unaudited.",
+        scope="Single CAP_FFMPEG probe only. Other backends and embedded codecs remain unaudited.",
     )
     opencv["excluded_plugins"] = removed
     if opencv["ffmpeg_available"] or opencv["sample_decoded"] or len(loaded) != 7:

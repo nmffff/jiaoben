@@ -103,7 +103,7 @@ def test_cancel_at_commit(tmp_path, monkeypatch):
     assert not list(tmp_path.rglob("predictions.json"))
 
 
-def test_restricted_prediction(tmp_path):
+def test_restricted_prediction(tmp_path, record_testsuite_property):
     import subprocess
     import sys
 
@@ -139,6 +139,7 @@ for path,mode in [(root/'index','rb'),(root/'inbox/forbidden','xb')]:
         ],
         timeout=20,
     )
+    record_testsuite_property("landlock_probe", str(probe.returncode))
     if probe.returncode == 77:
         with pytest.raises(ValueError):
             run_prediction(inbox, None, out, 60, None, restricted=True)
