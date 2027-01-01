@@ -247,3 +247,6 @@ Linux 使用 GVA_SIGNED_CLI=main.py python -m pytest -q tests/test_verified_rout
 
 ### 0.11.6 句柄复用回归
 Linux Qt 离屏执行 python -m pytest -q tests/test_preview.py::test_reused_handle_new_pid_requires_fresh_consent，1 项通过。模拟通道先显示 PID 55 的句柄 33，再注入 PID 56 同句柄、时间有效且标为可见的异色帧。预览清空、定时器停止、通道解绑、撤销许可，旧通道迟到消息无效，未重新同意不能重开。既有拒绝逻辑满足该场景。未实测 Win32 句柄复用、真实重启或 PID 与句柄同时复用。
+
+### 0.11.6 截断交互词
+GVA_TEST_TESSDATA=/tmp python -m pytest -qs tests/test_itinerary.py::test_clipped_prompt_cannot_confirm_collection，Linux 本机 1 项通过。原创“打开”裁去第二字右半部分，Noto Sans CJK Regular、Serif CJK Bold 经本机 Tesseract chi_sim 均读为“打玫”，置信度分别 14.12、0，均未给出建议。将读数放入模拟路线诊断，缺少第二次独立收集反馈时安全停止，新增收集 0。未指定模型时跳过，不代表 CI 或真实游戏识别通过。

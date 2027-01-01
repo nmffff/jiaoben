@@ -122,3 +122,40 @@ def test_visual(tmp_path):
         d["observations"] = d["observations"][: index + 2]
         p.write_text(json.dumps(d))
         assert replay(p)["state"] == "safety_stop"
+
+
+def test_clipped_prompt_cannot_confirm_collection(tmp_path):
+    """本机可选中文模型。对原创提示截掉第二字右半部分。"""
+    import os
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    from gva.ocr import read_line
+
+    if not (model := os.getenv("GVA_TEST_TESSDATA")):
+        pytest.skip("需显式指定本机中文模型及 Noto CJK 字体")
+    for face in ("SansCJK-Regular", "SerifCJK-Bold"):
+        font = ImageFont.truetype(f"/usr/share/fonts/opentype/noto/Noto{face}.ttc", 48)
+        image = Image.new("L", (136, 84), 20)
+        ImageDraw.Draw(image).text((12, 6), "打开", fill=240, font=font)
+        reading = read_line(np.asarray(image)[:, :84], Path(model))
+        print(face, reading)
+        assert not reading.candidate
+        data = visual_fixture()
+        row = data["observations"][-1]
+        row["trace"]["ocr"] = [
+            dict(
+                ocr_suggestion="",
+                ocr_confidence=reading.confidence,
+                complete=False,
+                text=reading.text,
+            )
+        ]
+        row["feedback"] = {}
+        path = tmp_path / "clipped.json"
+        path.write_text(json.dumps(data))
+        result = replay(path)
+        assert result["state"] == "safety_stop" and result["collected"] == 0
+        assert result["events"][-1]["reason"] == "invalid_feedback"
