@@ -170,3 +170,11 @@ Debian、Python 3.12，QT_QPA_PLATFORM=offscreen python -m pytest -q，145 项�
 python -m scripts.bench_stream 生成原创 160×112 MJPEG 单文件，2 fps、7200 秒、14,400 帧、52,313,720 字节，SHA-256 为 571f9806d87a57df6ca081491d7a7c210996f679637e428acb2658e9ad0f8797。完整顺序解码，25 个指定任务含末帧，两个 JSON 的时间戳均对齐。预测阶段 6.893 秒，子进程峰值 122,672 KiB，输出 13,438 字节。不含素材生成，不代表密集推理、4K 或真实定位精度。任务上限仍为 4096，诊断与预测逐条暂存，保留 24 MiB 记录预算和 32 MiB 输出上限。Python 兼容接口不传 emit 时仍收集列表。
 
 [Windows 初次探针](https://github.com/nmffff/jiaoben/actions/runs/53066541198) 默认内部包实际以 FFMPEG 读取原创 AVI，cv2.pyd 与 opencv_videoio_ffmpeg4120_64.dll 均在包内，插件摘要 a0f01e4ee5e97b4a513cd70f01fafadc0dd187ba5d1293cb7fc6b77e7d17c631。cv2.pyd 的导入还包括 MF、MFPlat、MFReadWrite，不证明这些后端在该探针中实际使用。授权游戏录像、物理显示和实机均未测。
+
+### 0.9.1 追加复测
+
+最终本地 python -m pytest -q --junitxml=/tmp/all091.xml 共 147 项通过，64.88 秒。新覆盖授权 PID/窗口句柄变化和流式 4096 条记录写入。后者输出超过 16 MiB，tracemalloc 峰值小于 4 MiB，仅约束写入器，未计原生库。
+
+python -m scripts.bench_stream --uhd 实测 3840×2160、1 fps、7200 帧独立 MPEG-4 AVI，82,897,772 字节，摘要 c2d9db9144777fc84868168b38c9fd1a1187e2912a6cf5266b35f38ddb63c1bf。生成 202.42 秒，预测全片顺序扫描 76.018 秒，子进程峰值 284,040 KiB，输出 13,545 字节。25 个任务覆盖首尾且两份时间戳完整对齐。背景高度可压缩，ROI 160×112，预测时并行执行本地回归。不能据此推断高码率或常规帧率密集分析性能。
+
+首轮 CI 53066541198 候选移出的插件摘要与默认实载插件一致，强制 CAP_FFMPEG 无法解码，cv2.pyd 仍实载。候选 PyAV 七库核验与离线目录包验证通过。后续 53067104601 的 Linux 权限回归见 BUGS.md。

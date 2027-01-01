@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 |P0 输入与急停|core、capture、gui|test_capture、test_gui|失焦、取消和延迟动作撤销|未测|只读物理前台、混合 DPI、冻结与遮挡待测，未启用实控|
 |P0 Windows 分发|codec_runtime、windows_candidate|CI 默认和候选独立探针、PE 清单|合成 AVI、GUI 和评分|未测|未审完系统运行库、静态组件、重链接、许可|
-|P0 视频完整性与资源|decoder、video、prediction_job|test_integrity、test_job、bench_stream|两小时低帧率稀疏任务|未测|多小时 4K、异常关机清理待测|
+|P0 视频完整性与资源|decoder、video、prediction_job|test_integrity、test_job、bench_stream|两小时低帧率稀疏任务（含 4K）|未测|常规帧率多小时 4K、异常关机清理待测|
 |P1 授权与评估|dataset、review、scoring、predict|test_dataset、test_predict、test_view|独立地图、错楼层和目标检测|无合格样本|需独立标注、来源留出、标定与 OCR 验收|
 |P1 路线和恢复|motion、core、recovery|test_motion、test_core|网格闭环、碰撞、反馈计数、恢复日志|未测|真实传送、参照物、解谜、死亡、体力与异常识别未实现完整闭环|
 |P1 交互和回放|gui、player、main|test_gui、test_video|本地生成、回放、分析、路线复用|授权直链未测|跨屏可读性、真实游戏选择与设置持久化待验|
