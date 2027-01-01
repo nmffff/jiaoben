@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
+    QProgressDialog,
     QPushButton,
     QSpinBox,
     QWidget,
@@ -154,6 +155,34 @@ class Window(QWidget):
             dialog.shutdown()
             dialog.deleteLater()
 
+    def media_digest(self, path: Path) -> str:
+        import hashlib
+        from time import monotonic
+
+        total = path.stat().st_size
+        if total < 16 * 1024**2:
+            return digest(path)
+        progress = QProgressDialog("核对本地素材摘要…", "取消", 0, 100, self)
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumDuration(100)
+        progress.setAutoClose(False)
+        value = hashlib.sha256()
+        next_event = 0.0
+        try:
+            with path.open("rb") as stream:
+                while block := stream.read(1024**2):
+                    value.update(block)
+                    if monotonic() >= next_event:
+                        progress.setValue(min(99, stream.tell() * 100 // total))
+                        QApplication.processEvents()
+                        if progress.wasCanceled():
+                            raise ValueError("已取消来源核对")
+                        next_event = monotonic() + 0.05
+            return value.hexdigest()
+        finally:
+            progress.close()
+            progress.deleteLater()
+
     def open_review(self, remove=False):
         from .archive import reopen, revoke
 
@@ -169,7 +198,7 @@ class Window(QWidget):
                     QMessageBox.question(
                         self,
                         "撤销",
-                        "撤销该记录的离线复用许可？",
+                        "撤销本机对这份素材的全部历史复核许可？",
                         QMessageBox.Yes | QMessageBox.No,
                         QMessageBox.No,
                     )
@@ -178,6 +207,7 @@ class Window(QWidget):
                     revoke(file, self.settings)
                     self.stop()
                     self.screen.clear()
+                    self.use_result.setEnabled(False)
                     self.log.appendPlainText("已撤销本机复核许可")
                 return
             media = Path(self.source.text().strip())
@@ -194,7 +224,9 @@ class Window(QWidget):
                 != QMessageBox.Yes
             ):
                 return
-            record, image, route = reopen(file, media, self.settings)
+            record, image, route = reopen(
+                file, media, self.settings, hash_media=self.media_digest
+            )
             pix = QPixmap()
             if not pix.loadFromData(image, "PNG"):
                 raise ValueError("参考图不可读")
@@ -346,7 +378,10 @@ class Window(QWidget):
                 ):
                     raise ValueError("请通过设置与记录重开复核")
                 _, _, raw = reopen(
-                    self.review_file, Path(self.source.text().strip()), self.settings
+                    self.review_file,
+                    Path(self.source.text().strip()),
+                    self.settings,
+                    hash_media=self.media_digest,
                 )
                 if not raw:
                     raise ValueError("无路线许可")

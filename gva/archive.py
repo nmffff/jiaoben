@@ -49,8 +49,19 @@ def stamp(record: dict, kind: str) -> bytes:
     ).encode()
 
 
+def _key(raw: bytes) -> str:
+    record = json.loads(raw, object_pairs_hook=_unique)
+    require(
+        isinstance(record, dict)
+        and isinstance(record.get("source_sha256"), str)
+        and re.fullmatch("[a-f0-9]{64}", record["source_sha256"]),
+        "未登记的来源",
+    )
+    return "reviews/" + record["source_sha256"] + "/" + hashlib.sha256(raw).hexdigest()
+
+
 def pin(settings, raw: bytes) -> str:
-    key = "reviews/" + hashlib.sha256(raw).hexdigest()
+    key = _key(raw)
     if settings is not None:
         settings.setValue(key, "active")
         settings.sync()
@@ -65,7 +76,7 @@ def read_record(file: Path, settings) -> tuple[str, dict]:
     plain(file)
     require(file.stat().st_size <= 8192, "复核记录超限")
     raw = file.read_bytes()
-    key = "reviews/" + hashlib.sha256(raw).hexdigest()
+    key = _key(raw)
     settings.sync()
     require(
         not settings.status().value and settings.value(key) == "active",
@@ -85,12 +96,14 @@ def read_record(file: Path, settings) -> tuple[str, dict]:
 
 def revoke(file: Path, settings) -> None:
     key, _ = read_record(file, settings)
-    settings.setValue(key, "revoked")
+    settings.remove(key.rsplit("/", 1)[0])
     settings.sync()
     require(not settings.status().value, "撤销登记失败")
 
 
-def reopen(file: Path, media: Path, settings) -> tuple[dict, bytes, bytes | None]:
+def reopen(
+    file: Path, media: Path, settings, *, hash_media=digest
+) -> tuple[dict, bytes, bytes | None]:
     _, r = read_record(file, settings)
     folder = file.parent
     analysis = folder.parent.parent
@@ -104,7 +117,8 @@ def reopen(file: Path, media: Path, settings) -> tuple[dict, bytes, bytes | None
         "复核目录结构",
     )
     plain(media)
-    require(digest(media) == r["source_sha256"], "来源发生变化")
+    require(hash_media(media) == r["source_sha256"], "来源发生变化")
+    require(read_record(file, settings)[1] == r, "复核许可已变化")
     report = json.loads(
         checked(analysis, "analysis.json", r["analysis_sha256"]),
         object_pairs_hook=_unique,

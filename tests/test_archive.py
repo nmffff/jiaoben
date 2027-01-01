@@ -33,6 +33,8 @@ def test_restart_revocation_and_changes(tmp_path, monkeypatch):
     evidence["media"] = digest(source)
     first = window()
     panel = Workbench(out, evidence, first)
+    panel.submit(False)
+    reference = next(out.glob("review-*/approved/review.json"))
     panel.approve.setChecked(True)
     panel.submit(True)
     file = panel.result_path.with_name("review.json")
@@ -65,7 +67,10 @@ def test_restart_revocation_and_changes(tmp_path, monkeypatch):
         second.start()
         assert not second.timer.isActive()
         path.write_bytes(before)
+    assert reopen(reference, source, second.settings)[2] is None
     second.open_review(True)
+    with pytest.raises(ValueError, match="撤销"):
+        reopen(reference, source, second.settings)
     second.start()
     assert not second.timer.isActive()
     with pytest.raises(ValueError, match="撤销"):
